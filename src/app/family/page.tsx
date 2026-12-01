@@ -10,6 +10,7 @@ import { cairoToday, diffDays } from '@/lib/cairoDate'
 import { getSessionUser } from '@/lib/session'
 import { createSupabaseRSC } from '@/lib/supabaseServer'
 import FreezeRequestForm from '@/components/freeze/FreezeRequestForm'
+import FamilyDocuments from './documents/FamilyDocuments'
 
 type PageProps = {
   searchParams?: {
@@ -298,6 +299,8 @@ export default async function FamilyDashboardPage({ searchParams }: PageProps) {
             ))}
           </div>
         </section>
+
+        <FamilyDocuments members={members} familyIds={familyIdByMember} guardianId={me.id} today={today} />
 
         <section className="space-y-3">
           <div>
