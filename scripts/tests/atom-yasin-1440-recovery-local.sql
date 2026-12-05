@@ -6,6 +6,8 @@ DECLARE
  v_actor uuid:='e150ed15-f582-4a4f-81a5-010bf49a9b16';
  v_member uuid:='18bed597-5f7e-4518-915f-0c5c5f8d0f05';
  v_pre jsonb;v_applied jsonb;
+ v_definition text;
+ v_fixture_definition text;
 BEGIN
  INSERT INTO auth.users(instance_id,id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
  VALUES
@@ -42,6 +44,28 @@ BEGIN
  IF (select sum(amount) from public.admin_income_events_v1
      where source_kind='subscription_payment' and member_id=v_member)<>5200
  THEN RAISE EXCEPTION 'PRECONDITION_CASH_MISMATCH';END IF;
+ -- Verify the deployed function rejects execution outside the original window.
+ IF (now() AT TIME ZONE 'Africa/Cairo')::date NOT BETWEEN date '2026-11-25' AND date '2026-12-02' THEN
+   BEGIN
+     PERFORM public.atom_correct_yasin_1440(v_actor,true);
+     RAISE EXCEPTION 'EXPECTED_RECOVERY_WINDOW_REJECTION';
+   EXCEPTION WHEN raise_exception THEN
+     IF SQLERRM <> 'RECOVERY_WINDOW_EXPIRED_REVIEW_REQUIRED' THEN RAISE; END IF;
+   END;
+ END IF;
+
+ -- Replay the historic correction with a fixed date inside the window.
+ -- The enclosing rollback restores the original function and all fixture data.
+ v_definition := pg_get_functiondef('public.atom_correct_yasin_1440(uuid,boolean)'::regprocedure);
+ v_fixture_definition := replace(
+   v_definition,
+   '(now() at time zone ''Africa/Cairo'')::date',
+   'date ''2026-11-25'''
+ );
+ IF v_fixture_definition = v_definition THEN
+   RAISE EXCEPTION 'RECOVERY_FIXTURE_CLOCK_EXPRESSION_CHANGED';
+ END IF;
+ EXECUTE v_fixture_definition;
  v_pre:=public.atom_correct_yasin_1440(v_actor,false);
  IF v_pre->>'mode'<>'preview' or (v_pre->>'outstandingEGP')::numeric<>1294.76
  THEN RAISE EXCEPTION 'PREVIEW_MISMATCH: %',v_pre;END IF;
