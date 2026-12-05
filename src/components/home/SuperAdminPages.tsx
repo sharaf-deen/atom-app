@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { ChevronDown, LayoutDashboard } from 'lucide-react'
 
-/** Super Admin home navigation: every directly navigable /admin page.
+/** Super Admin home navigation for admin pages and operational shortcuts.
  * Keep category order predictable; the member-specific dynamic visitor conversion
  * URL is intentionally excluded because it requires a real visitorId.
  * Permissions remain enforced by each destination; this component adds none.
@@ -9,6 +9,7 @@ import { ChevronDown, LayoutDashboard } from 'lucide-react'
 export const SUPER_ADMIN_PAGE_GROUPS = [
   { title: 'Overview', pages: [
     { href: '/admin', label: 'Admin Dashboard' },
+    { href: '/head-coach/belt-promotions', label: 'Belt Promotion Event' },
     { href: '/admin/health-monitor', label: 'Health Monitor' },
     { href: '/admin/program-health', label: 'Program Health' },
     { href: '/admin/permissions-audit', label: 'Permissions Audit' },

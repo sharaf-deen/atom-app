@@ -233,6 +233,7 @@ function sectionFor(item: MenuItem, role?: Role): SectionKey {
       href === '/members' ||
       href === '/coaches' ||
       href === '/head-coach/athletes' ||
+      href === '/head-coach/belt-promotions' ||
       href.startsWith('/admin/members/') ||
       href.startsWith('/admin/crm') ||
       href.startsWith('/admin/prospects') ||
