@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 import { redirect } from 'next/navigation'
+import { loadGuardianContacts, type ContactDetails } from '@/lib/crm/guardianContacts'
 import Link from 'next/link'
 import Forbidden from '@/components/Forbidden'
 import PageHeader from '@/components/layout/PageHeader'
@@ -11,6 +12,7 @@ import { canAccessProspects, canImportProspects, canManageProspects } from '@/li
 import { getSessionUserCached, getSupabaseAdminClientCached } from '@/lib/requestCache'
 
 export type ProspectRow = {
+  followupContact?: ContactDetails
   id: string
   full_name: string
   email: string | null
@@ -227,6 +229,18 @@ export default async function AdminProspectsPage() {
         ? null
         : Number(row.days_to_first_membership),
     }))
+
+    const linkedContacts = await loadGuardianContacts(prospects.flatMap(row => row.linked_member_id ? [row.linked_member_id] : []))
+    const linkedMembers = new Map(memberReconciliation.filter(row => row.reconciliation_state === 'linked')
+      .map(row => [row.member_user_id, row] as const))
+    prospects = prospects.map(row => {
+      if (!row.linked_member_id) return row
+      const member = linkedMembers.get(row.linked_member_id)
+      return { ...row, followupContact: linkedContacts.get(row.linked_member_id) ?? {
+        phone: member?.member_phone?.trim() || row.phone,
+        email: member?.member_email?.trim() || row.email,
+      } }
+    })
 
     const ids = prospects.map((row) => row.id)
 
