@@ -15,6 +15,12 @@ import InlineAlert from '@/components/ui/InlineAlert'
 import SettleDueDialog from '@/components/SettleDueDialog'
 
 import SubscribeDialog from '@/components/SubscribeDialog'
+import CrmMemberFollowupActions, {
+  type CrmActivityRow,
+  type CrmFollowupRow,
+  type CrmMessageTemplateRow,
+  type CrmStaffRow,
+} from '@/components/admin/crm/CrmMemberFollowupActions'
 import NotifyExpiryButton from './notify-button'
 import RunExpiryRemindersButton from './run-reminders-button'
 
@@ -22,6 +28,7 @@ import { getSessionUserCached, getSupabaseAdminClientCached } from '@/lib/reques
 import { addDays, cairoToday, diffDays, clampInt, CAIRO_TZ } from '@/lib/cairoDate'
 
 type ProfileLite = {
+  date_of_birth: string | null
   first_name: string | null
   last_name: string | null
   email: string | null
@@ -184,6 +191,13 @@ export default async function ExpiringSoonPage({
       ? addDays(today, daysWindow)
       : null
 
+  let crmFollowups: CrmFollowupRow[] = []
+  let crmActivities: CrmActivityRow[] = []
+  let crmStaff: CrmStaffRow[] = []
+  let crmTemplates: CrmMessageTemplateRow[] = []
+
+  const guardianContacts = new Map<string, { phone: string | null; email: string | null }>()
+  let followupError = false
   let rows: SubRow[] = []
   let loadError: string | null = null
 
@@ -197,7 +211,7 @@ export default async function ExpiringSoonPage({
     let query = admin
       .from('subscriptions')
       .select(
-        'id, member_id, end_date, status, plan, sessions_total, frozen_until, amount, amount_due, payment_method, paid_at, profiles:member_id(first_name,last_name,email,phone,member_id)',
+        'id, member_id, end_date, status, plan, sessions_total, frozen_until, amount, amount_due, payment_method, paid_at, profiles:member_id(date_of_birth,first_name,last_name,email,phone,member_id)',
       )
       .eq('status', 'active')
       .not('end_date', 'is', null)
@@ -253,6 +267,66 @@ export default async function ExpiringSoonPage({
     }
   } catch (e: any) {
     loadError = e?.message ?? String(e)
+  }
+
+  if (rows.length) {
+    try {
+      const admin = getSupabaseAdminClientCached()
+      const crmMemberIds = rows.map(row => row.member_id)
+      const families = await admin.from('family_members').select('member_id,family_id').in('member_id', crmMemberIds)
+      if (families.error) throw families.error
+      const links = families.data ?? []
+      if (links.length) {
+        const guardians = await admin.from('family_guardians').select('family_id,email,phone')
+          .in('family_id', links.map(link => link.family_id)).eq('is_primary', true)
+        if (guardians.error) throw guardians.error
+        for (const link of links) {
+          const guardian = guardians.data?.find(row => row.family_id === link.family_id)
+          guardianContacts.set(link.member_id, { email: guardian?.email ?? null, phone: guardian?.phone ?? null })
+        }
+      }
+      const [followupsRes, activitiesRes, staffRes, templatesRes] = await Promise.all([
+        crmMemberIds.length
+          ? admin
+              .from('crm_member_followups')
+              .select('member_id,status,assigned_to,next_follow_up_at,last_contacted_at,updated_at')
+              .in('member_id', crmMemberIds)
+          : Promise.resolve({ data: [], error: null } as any),
+        crmMemberIds.length
+          ? admin
+              .from('crm_member_activities')
+              .select('id,member_id,activity_type,summary,details,actor_user_id,occurred_at')
+              .in('member_id', crmMemberIds)
+              .order('occurred_at', { ascending: false })
+              .limit(5000)
+          : Promise.resolve({ data: [], error: null } as any),
+        admin
+          .from('profiles')
+          .select('user_id,first_name,last_name,email,role')
+          .in('role', ['reception', 'admin', 'super_admin'])
+          .order('first_name', { ascending: true })
+          .limit(200),
+        admin
+          .from('crm_message_templates')
+          .select('id,channel,template_key,language,label,subject_template,body_template,is_active,updated_at')
+          .eq('is_active', true)
+          .order('channel', { ascending: true })
+          .order('template_key', { ascending: true })
+          .order('language', { ascending: true }),
+      ])
+  
+      if (followupsRes.error) throw new Error(followupsRes.error.message)
+      if (activitiesRes.error) throw new Error(activitiesRes.error.message)
+      if (staffRes.error) throw new Error(staffRes.error.message)
+      if (templatesRes.error) throw new Error(templatesRes.error.message)
+  
+      crmFollowups = (followupsRes.data ?? []) as CrmFollowupRow[]
+      crmActivities = (activitiesRes.data ?? []) as CrmActivityRow[]
+      crmStaff = (staffRes.data ?? []) as CrmStaffRow[]
+      crmTemplates = (templatesRes.data ?? []) as CrmMessageTemplateRow[]
+    } catch {
+      followupError = true
+    }
   }
 
   const subtitle =
@@ -408,6 +482,8 @@ export default async function ExpiringSoonPage({
   const tableRows = visibleRows.map((s) => {
     const p = s.profiles
     const name = [p?.first_name ?? '', p?.last_name ?? ''].join(' ').trim() || p?.email || 'Member'
+    const isMinor = !!p?.date_of_birth && p.date_of_birth > String(Number(today.slice(0,4)) - 18) + today.slice(4)
+    const contact = guardianContacts.get(s.member_id) ?? (isMinor ? null : p)
     const memberCode = p?.member_id ? ` · ${p.member_id}` : ''
     const leftNum = s.end_date ? diffDays(today, s.end_date) : null
     const end = s.end_date ?? '—'
@@ -468,6 +544,20 @@ export default async function ExpiringSoonPage({
           ) : null}
           <SubscribeDialog member={memberObj} buttonLabel={leftNum !== null && leftNum < 0 ? 'Renew now' : 'Renew'} mode="renew" lockStartDate defaultStartDate={renewStart} />
           <NotifyExpiryButton subscriptionId={s.id} />
+          {followupError ? <span>Follow-up unavailable. Refresh to retry.</span> : (
+            <details className="w-full rounded-xl border p-3 text-left">
+              <summary className="cursor-pointer font-semibold">Renewal follow-up</summary>
+              <CrmMemberFollowupActions
+                memberId={s.member_id} memberName={name} memberCode={p?.member_id ?? null}
+                email={contact?.email ?? null} phone={contact?.phone ?? null}
+                plan={humanPlan(s.plan, s.sessions_total)} dueAmount={dueAmount} endDate={s.end_date}
+                lastAttendanceDate={null} noAttendance14d={false}
+                initialFollowup={crmFollowups.find(row => row.member_id === s.member_id) ?? null}
+                staff={crmStaff} templates={crmTemplates.filter(template => template.template_key !== 'attendance_follow_up')}
+                initialActivities={crmActivities.filter(row => row.member_id === s.member_id)}
+              />
+            </details>
+          )}
           <Link prefetch={false} className="inline-flex items-center justify-center rounded-xl border px-3 py-2 text-sm font-medium hover:bg-gray-50" href={`/members/${s.member_id}`}>
             Open profile
           </Link>
