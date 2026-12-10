@@ -4,6 +4,7 @@ export const revalidate = 0
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import QrImage from '@/components/QrImage'
+import MemberScanRewardProgress from '@/components/MemberScanRewardProgress'
 import PageHeader from '@/components/layout/PageHeader'
 import Section from '@/components/layout/Section'
 import { cairoToday, diffDays } from '@/lib/cairoDate'
@@ -378,6 +379,8 @@ export default async function FamilyDashboardPage({ searchParams }: PageProps) {
                 <p className="mt-1 text-sm opacity-90">{selectedMembership.meta}</p>
                 <p className="mt-3 text-xs opacity-70">Membership management remains handled by the academy.</p>
               </section>
+
+              {selected.role === 'member' && <MemberScanRewardProgress memberId={selected.user_id} />}
 
               <FreezeRequestForm
                 memberUserId={selected.user_id}
