@@ -3,6 +3,7 @@ export const revalidate = 0
 
 import type { ReactNode } from 'react'
 import Image from 'next/image'
+import MemberScanRewardProgress from '@/components/MemberScanRewardProgress'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import {
@@ -713,6 +714,10 @@ export default async function ScanResultPage({ searchParams }: { searchParams: S
                 <strong className="text-xl">🎉 {rewardGreeting}</strong>
                 <p>You’ve earned 10 extra days on your ATOM membership. Please stop by reception to claim your reward!</p>
               </div>}
+
+              {valid && memberId && scannedMemberRole === 'member' && (
+                <MemberScanRewardProgress memberId={memberId} justAnnounced={Boolean(rewardGreeting)} />
+              )}
 
               {lifetimeAccess ? (
                 <div className="grid gap-3 sm:grid-cols-3">

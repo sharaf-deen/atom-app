@@ -2,6 +2,7 @@
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
+import MemberScanRewardProgress from '@/components/MemberScanRewardProgress'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import PageHeader from '@/components/layout/PageHeader'
@@ -286,6 +287,7 @@ export default async function ProfilePage() {
       <PageHeader title="Profile" subtitle="Your identity, access, QR and membership details." />
 
       <Section className="space-y-5">
+        {me.role === 'member' && <MemberScanRewardProgress memberId={me.id} />}
         {!lifetimeAccess ? <Link href="/membership-renewal-requests" className="flex items-center justify-between rounded-2xl border border-emerald-300 bg-emerald-50 p-4 font-semibold text-emerald-900">Request membership renewal <span aria-hidden="true">→</span></Link> : null}
 
         <Link href={`/members/${encodeURIComponent(me.id)}/subscriptions`}
