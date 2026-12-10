@@ -479,16 +479,18 @@ export default async function AdminInactiveMembersPage({
   }
 
 
-  const { data: familyMemberLinks } = await admin
+  const { data: familyMemberLinks, error: linksError } = await admin
     .from('family_members')
     .select('member_id,family_id')
 
-  const { data: guardianLinks } = await admin
+  const { data: guardianLinks, error: guardianError } = await admin
     .from('family_guardians')
     .select('family_id,auth_user_id,first_name,last_name,phone,email')
     .order('is_primary', { ascending: false })
     .order('created_at', { ascending: true })
     .order('auth_user_id', { ascending: true })
+
+  if (guardianError || linksError) throw guardianError || linksError
 
   const { data: familiesData } = await admin
     .from('families')
@@ -802,9 +804,9 @@ export default async function AdminInactiveMembersPage({
             const adulthoodDate = isISODateOnly(dob) && dob
               ? `${Number(dob.slice(0, 4)) + 18}${dob.slice(4)}`
               : null
-            const useGuardianContact = adulthoodDate
+            const useGuardianContact = guardians.length > 0 && (adulthoodDate
               ? today < adulthoodDate
-              : !!familyId && !guardianMemberIds.has(member.user_id)
+              : !!familyId && !guardianMemberIds.has(member.user_id))
             const phoneGuardian = useGuardianContact
               ? guardians.find((guardian) => guardian.phone?.trim())
               : undefined
