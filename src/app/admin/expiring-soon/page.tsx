@@ -2,6 +2,7 @@
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
+import { loadGuardianContacts, type ContactDetails } from '@/lib/crm/guardianContacts'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import PageHeader from '@/components/layout/PageHeader'
@@ -196,7 +197,7 @@ export default async function ExpiringSoonPage({
   let crmStaff: CrmStaffRow[] = []
   let crmTemplates: CrmMessageTemplateRow[] = []
 
-  const guardianContacts = new Map<string, { phone: string | null; email: string | null }>()
+  let guardianContacts = new Map<string, ContactDetails>()
   let followupError = false
   let rows: SubRow[] = []
   let loadError: string | null = null
@@ -273,18 +274,7 @@ export default async function ExpiringSoonPage({
     try {
       const admin = getSupabaseAdminClientCached()
       const crmMemberIds = rows.map(row => row.member_id)
-      const families = await admin.from('family_members').select('member_id,family_id').in('member_id', crmMemberIds)
-      if (families.error) throw families.error
-      const links = families.data ?? []
-      if (links.length) {
-        const guardians = await admin.from('family_guardians').select('family_id,email,phone')
-          .in('family_id', links.map(link => link.family_id)).eq('is_primary', true)
-        if (guardians.error) throw guardians.error
-        for (const link of links) {
-          const guardian = guardians.data?.find(row => row.family_id === link.family_id)
-          guardianContacts.set(link.member_id, { email: guardian?.email ?? null, phone: guardian?.phone ?? null })
-        }
-      }
+      guardianContacts = await loadGuardianContacts(crmMemberIds)
       const [followupsRes, activitiesRes, staffRes, templatesRes] = await Promise.all([
         crmMemberIds.length
           ? admin
@@ -482,8 +472,7 @@ export default async function ExpiringSoonPage({
   const tableRows = visibleRows.map((s) => {
     const p = s.profiles
     const name = [p?.first_name ?? '', p?.last_name ?? ''].join(' ').trim() || p?.email || 'Member'
-    const isMinor = !!p?.date_of_birth && p.date_of_birth > String(Number(today.slice(0,4)) - 18) + today.slice(4)
-    const contact = guardianContacts.get(s.member_id) ?? (isMinor ? null : p)
+    const contact = guardianContacts.get(s.member_id) ?? p
     const memberCode = p?.member_id ? ` · ${p.member_id}` : ''
     const leftNum = s.end_date ? diffDays(today, s.end_date) : null
     const end = s.end_date ?? '—'
