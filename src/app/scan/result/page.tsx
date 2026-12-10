@@ -37,6 +37,7 @@ type SearchParams = {
   frozenUntil?: string
   freezeDaysRemaining?: string
   kiosk?: string
+  rewardId?: string
   message?: string
   repeat?: string
   repeatSeconds?: string
@@ -399,6 +400,7 @@ export default async function ScanResultPage({ searchParams }: { searchParams: S
   const staffArrivalDeltaMinutes = parseIntSafe(searchParams.staffArrivalDeltaMinutes)
   const staffMatchCandidateCount = parseIntSafe(searchParams.staffMatchCandidateCount) ?? 0
 
+  let rewardGreeting = ''
   let memberName = ''
   let memberCode = ''
   let scannedMemberRole = 'member'
@@ -424,6 +426,13 @@ export default async function ScanResultPage({ searchParams }: { searchParams: S
       memberName = [p?.first_name ?? '', p?.last_name ?? ''].join(' ').trim() || ''
       memberCode = p?.member_id ?? ''
       scannedMemberRole = p?.role ?? 'member'
+
+      if (valid && !repeatScan && p?.role === 'member' && isUuid(searchParams.rewardId)) {
+        const { data: reward } = await admin.from('member_scan_rewards').select('id')
+          .eq('id', searchParams.rewardId!).eq('member_id', memberId)
+          .eq('earned_on', todayDateOnlyCairo()).is('grant_id', null).maybeSingle()
+        if (reward) rewardGreeting = p.first_name?.trim() ? `Congratulations, ${p.first_name.trim()}!` : 'Congratulations!'
+      }
 
       if (p?.id_photo_path) {
         const { data } = await admin.storage.from('id-photos').createSignedUrl(p.id_photo_path, 60 * 5)
@@ -700,6 +709,11 @@ export default async function ScanResultPage({ searchParams }: { searchParams: S
                 <StatusHero label={summary.stateLabel} tone={tone} />
               </div>
 
+              {rewardGreeting && <div role="status" className="rounded-2xl bg-emerald-50 p-5 text-emerald-900">
+                <strong className="text-xl">🎉 {rewardGreeting}</strong>
+                <p>You’ve earned 10 extra days on your ATOM membership. Please stop by reception to claim your reward!</p>
+              </div>}
+
               {lifetimeAccess ? (
                 <div className="grid gap-3 sm:grid-cols-3">
                   <KeyFact label="Status" value={summary.stateLabel} icon={<ShieldCheck size={18} strokeWidth={2.1} />} emphasize />
@@ -723,7 +737,7 @@ export default async function ScanResultPage({ searchParams }: { searchParams: S
               {isTerminal ? (
                 <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
                   <div className="font-semibold">Door terminal mode</div>
-                  <div className="mt-1">Front camera stays locked on the tablet. This screen returns automatically to scan after 5 seconds and can stay in full screen.</div>
+                  <div className="mt-1">Front camera stays locked on the tablet. This screen returns automatically to scan after {rewardGreeting ? 12 : 5} seconds and can stay in full screen.</div>
                   <div className="mt-2 text-xs text-sky-700">Device label: scan-terminal-front</div>
                 </div>
               ) : null}
@@ -768,7 +782,7 @@ export default async function ScanResultPage({ searchParams }: { searchParams: S
         </Card>
       </div>
 
-      {kioskMode ? <AutoReturn href={returnHref} seconds={isTerminal ? 5 : 7} terminalLocked={isTerminal} terminalFullScreen={terminalFullScreen} /> : null}
+      {kioskMode ? <AutoReturn href={returnHref} seconds={rewardGreeting ? 12 : isTerminal ? 5 : 7} terminalLocked={isTerminal} terminalFullScreen={terminalFullScreen} /> : null}
     </main>
   )
 }

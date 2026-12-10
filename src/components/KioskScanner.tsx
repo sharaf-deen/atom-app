@@ -73,6 +73,7 @@ type ScanResponse = {
   ok: boolean
   request_id?: string
   valid?: boolean
+  reward_id?: string
   message?: string
   member_id?: string
   subscription_id?: string | null
@@ -171,6 +172,7 @@ function buildResultParams(j: ScanResponse, kioskMode: boolean, fullScreenEnable
   if (kioskMode) sp.set('kiosk', '1')
   if (fullScreenEnabled) sp.set('fullscreen', '1')
   sp.set('valid', j.valid ? '1' : '0')
+  if (j.reward_id) sp.set('rewardId', j.reward_id)
   if (j.member_id) sp.set('memberId', j.member_id)
   if (j.days_remaining !== undefined && j.days_remaining !== null) sp.set('daysRemaining', String(j.days_remaining))
   if (j.expires_on) sp.set('expiresOn', String(j.expires_on))

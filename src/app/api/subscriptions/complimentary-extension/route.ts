@@ -29,7 +29,7 @@ export async function GET(req: Request) {
   try { admin = createSupabaseAdminClient() }
   catch { return reply(500, { ok: false, error: 'SERVICE_UNAVAILABLE' }) }
   const [sub, history] = await Promise.all([
-    admin.from('subscriptions').select('id,subscription_type,status,end_date,paid_end_date')
+    admin.from('subscriptions').select('id,member_id,subscription_type,status,end_date,paid_end_date')
       .eq('id', id).maybeSingle(),
     admin.from('subscription_complimentary_extensions')
       .select('id,days,reason,internal_note,granted_at,granted_by,previous_end_date,resulting_end_date,reversed_at,reversed_by,reversal_reason')
@@ -37,7 +37,10 @@ export async function GET(req: Request) {
   ])
   if (sub.error || history.error) return reply(500, { ok: false, error: 'COMPLIMENTARY_HISTORY_READ_FAILED' })
   if (!sub.data) return reply(404, { ok: false, error: 'SUBSCRIPTION_NOT_FOUND' })
-  return reply(200, { ok: true, subscription: sub.data, history: history.data || [] })
+  const pending = await admin.from('member_scan_rewards').select('id,milestone')
+    .eq('member_id', sub.data.member_id).is('grant_id', null).order('milestone')
+  if (pending.error) return reply(500, { ok: false, error: 'REWARD_LOOKUP_FAILED' })
+  return reply(200, { ok: true, subscription: sub.data, history: history.data || [], pending: pending.data })
 }
 
 export async function POST(req: Request) {
@@ -70,6 +73,13 @@ export async function POST(req: Request) {
     args = { p_subscription_id: payload.subscription_id, p_days: payload.days,
       p_reason: payload.reason, p_note: payload.note || null,
       p_request_key: payload.request_key, p_actor: auth.actorId }
+  } else if (action === 'claim_reward') {
+    if (typeof payload.reward_id !== 'string' || !uuid.test(payload.reward_id)
+        || typeof payload.subscription_id !== 'string' || !uuid.test(payload.subscription_id)) {
+      return reply(400, { ok: false, error: 'INVALID_REWARD_CLAIM' })
+    }
+    rpcName = 'atom_claim_scan_reward'
+    args = { p_subscription_id: payload.subscription_id, p_reward_id: payload.reward_id, p_actor: auth.actorId }
   } else if (action === 'reverse') {
     if (typeof payload.grant_id !== 'string' || !uuid.test(payload.grant_id)
         || typeof payload.reason !== 'string' || payload.reason.trim().length < 3
