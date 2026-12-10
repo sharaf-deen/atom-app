@@ -537,7 +537,7 @@ export async function POST(req: Request) {
     // FUNCTIONAL_1C4B_ATOMIC_MEMBER_SCAN
     // One database transaction serializes daily check-in, subscription decision,
     // and legacy session consumption. Staff check-in logic above stays unchanged.
-    const { data: atomicScan, error: atomicScanErr } = await admin.rpc('atom_atomic_member_scan', {
+    const { data: atomicScan, error: atomicScanErr } = await admin.rpc('atom_scan_with_reward', {
       p_member_id: memberId,
       p_actor_id: actorId,
       p_device_tag: deviceTag,

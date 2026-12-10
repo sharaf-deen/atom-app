@@ -38,6 +38,7 @@ export default function SubscriptionComplimentaryExtension({ subscriptionId }: {
   const [error,setError]=useState('')
   const [subscription,setSubscription]=useState<Subscription|null>(null)
   const [history,setHistory]=useState<Grant[]>([])
+  const [pending,setPending]=useState<{id:string; milestone:number}[]>([])
   const [days,setDays]=useState('7')
   const [reason,setReason]=useState('Goodwill gesture')
   const [note,setNote]=useState('')
@@ -50,7 +51,7 @@ export default function SubscriptionComplimentaryExtension({ subscriptionId }: {
     setError('')
     fetch('/api/subscriptions/complimentary-extension?subscription_id='+encodeURIComponent(subscriptionId),{cache:'no-store'})
       .then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw new Error(j.error||'History unavailable');return j})
-      .then(j=>{if(mounted){setSubscription(j.subscription);setHistory(j.history)}})
+      .then(j=>{if(mounted){setSubscription(j.subscription);setHistory(j.history);setPending(j.pending ?? [])}})
       .catch(e=>{if(mounted)setError(String(e.message||e))})
       .finally(()=>{if(mounted)setLoading(false)})
     return()=>{mounted=false}
@@ -62,11 +63,12 @@ export default function SubscriptionComplimentaryExtension({ subscriptionId }: {
     if(!r.ok||!j.ok)throw new Error(j.error||'History unavailable')
     setSubscription(j.subscription)
     setHistory(j.history)
+    setPending(j.pending ?? [])
     router.refresh()
   }
 
-  async function grant() {
-    const count=Number(days)
+  async function grant(rewardId?:string) {
+    const count=rewardId ? 10 : Number(days)
     if(!Number.isInteger(count)||count<1||count>365){setError('Choose 1 to 365 days.');return}
     if(!subscription?.end_date||subscription.status!=='active'){setError('An active subscription is required.');return}
     const next=addDays(subscription.end_date,count)
@@ -76,7 +78,7 @@ export default function SubscriptionComplimentaryExtension({ subscriptionId }: {
     try{
       const r=await fetch('/api/subscriptions/complimentary-extension',{
         method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({action:'grant',subscription_id:subscriptionId,days:count,reason,note,request_key:requestKey.current})
+        body:JSON.stringify(rewardId ? {action:'claim_reward',subscription_id:subscriptionId,reward_id:rewardId} : {action:'grant',subscription_id:subscriptionId,days:count,reason,note,request_key:requestKey.current})
       })
       const j=await r.json()
       if(!r.ok||!j.ok)throw new Error(j.error||'Grant failed')
@@ -122,6 +124,12 @@ export default function SubscriptionComplimentaryExtension({ subscriptionId }: {
             <p>Financial impact: <strong>0 EGP</strong></p>
           </div>
           {subscription?.status==='active'&&subscription.end_date&&<>
+            {pending.map(reward => <div key={reward.id} className="rounded-xl border p-3">
+              <p>Pending attendance reward · {reward.milestone} days attended</p>
+              <button type="button" disabled={busy} className="mt-2 underline" onClick={()=>grant(reward.id)}>
+                Grant 10 reward days
+              </button>
+            </div>)}
             <label className="block text-sm font-medium">Free days (1–365)
               <input type="number" min={1} max={365} step={1} value={days} onChange={e=>setDays(e.target.value)}
                 className="mt-1 block w-full rounded-lg border p-2" />
@@ -139,7 +147,7 @@ export default function SubscriptionComplimentaryExtension({ subscriptionId }: {
             <p className="text-sm">New expiry preview: <strong>{
               Number.isInteger(Number(days))&&Number(days)>0&&Number(days)<=365
                 ?addDays(subscription.end_date,Number(days)):'—'}</strong></p>
-            <button type="button" disabled={busy} onClick={grant}
+            <button type="button" disabled={busy} onClick={()=>grant()}
               className="w-full rounded-xl bg-black px-4 py-2 font-semibold text-white disabled:opacity-50">
               {busy?'Saving…':'Confirm complimentary extension'}
             </button>
