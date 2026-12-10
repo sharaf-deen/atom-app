@@ -932,6 +932,7 @@ export default function ProspectsManager({
           const draft = drafts[row.id]
           const isExpanded = !!expanded[row.id]
           const timing = isActiveProspect(row) ? followUpTiming(row.next_follow_up_at, todayKey) : null
+          const contact = row.followupContact ? { ...row, ...row.followupContact } : row
           const newUncontacted = isActiveProspect(row) && isNewUncontacted(row)
           const upcomingTrial = isActiveProspect(row) && isUpcomingTrial(row, todayKey)
 
@@ -975,8 +976,8 @@ export default function ProspectsManager({
                   </div>
 
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-[hsl(var(--muted))]">
-                    {row.phone ? <span>{row.phone}</span> : null}
-                    {row.email ? <span>{row.email}</span> : null}
+                    {contact.phone ? <span>{contact.phone}</span> : null}
+                    {contact.email ? <span>{contact.email}</span> : null}
                     <span>{rowSubmissions.length} submission{rowSubmissions.length === 1 ? '' : 's'}</span>
                     <span>Last enquiry: {fmtDateTime(row.last_submission_at)}</span>
                     {row.linked_visitor_trial_date ? <span>Trial date: {row.linked_visitor_trial_date}</span> : null}
@@ -1009,24 +1010,24 @@ export default function ProspectsManager({
                 <div className="flex flex-wrap gap-2 lg:justify-end">
                   <button
                     type="button"
-                    disabled={!row.phone || busyId === row.id}
-                    onClick={() => setComposer({ prospect: row, latestSubmission: latest, channel: 'whatsapp' })}
+                    disabled={!contact.phone || busyId === row.id}
+                    onClick={() => setComposer({ prospect: contact, latestSubmission: latest, channel: 'whatsapp' })}
                     className="rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-sm font-semibold text-green-800 disabled:opacity-40"
                   >
                     WhatsApp
                   </button>
                   <button
                     type="button"
-                    disabled={!row.phone || busyId === row.id}
-                    onClick={() => void openCall(row)}
+                    disabled={!contact.phone || busyId === row.id}
+                    onClick={() => void openCall(contact)}
                     className="rounded-xl border border-[hsl(var(--border))] px-3 py-2 text-sm font-semibold disabled:opacity-40"
                   >
                     Call
                   </button>
                   <button
                     type="button"
-                    disabled={!row.email || busyId === row.id}
-                    onClick={() => setComposer({ prospect: row, latestSubmission: latest, channel: 'email' })}
+                    disabled={!contact.email || busyId === row.id}
+                    onClick={() => setComposer({ prospect: contact, latestSubmission: latest, channel: 'email' })}
                     className="rounded-xl border border-[hsl(var(--border))] px-3 py-2 text-sm font-semibold disabled:opacity-40"
                   >
                     Email
