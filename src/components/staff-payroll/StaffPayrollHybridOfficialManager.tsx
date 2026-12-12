@@ -309,8 +309,8 @@ export default function StaffPayrollHybridOfficialManager({
             <div className="mt-5 rounded-2xl border border-violet-200 bg-white p-4">
               <h3 className="text-sm font-bold text-violet-950">Individual admin monthly caps (EGP)</h3>
               <p className="mt-1 text-xs text-gray-600">
-                Set the maximum TOTAL net monthly pay for each admin or reception member,
-                including coaching. These values apply only to {monthLabel(monthStart)} and
+                Set the maximum TOTAL monthly entitlement for each admin or reception member,
+                including coaching, bonuses and advances already paid. Deductions reduce the balance payable. These values apply only to {monthLabel(monthStart)} and
                 are saved with the official draft. Excess variable compensation is not redistributed.
               </p>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
