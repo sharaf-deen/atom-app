@@ -32,7 +32,7 @@ test('Approval refuses older uncapped drafts, and UI discloses policy',()=>{
  assert.match(approve,/PAYROLL_MONTHLY_CAP_EXCEEDED/)
  assert.match(approve,/monthStart\s*>=\s*'2026-11-01'/)
  assert.match(approve,/Number\(row\.calculated_salary\s*\?\?\s*0\)\s*>\s*cap/)
- assert.match(ui,/total net salary cap of 20,000 EGP/)
+ assert.match(ui,/total net monthly salary cap of 20,000 EGP/)
  assert.match(ui,/100,000 EGP for Head Coach/)
 })
 test('Historical November scenario caps staff without reallocating excess to head coach',()=>{
