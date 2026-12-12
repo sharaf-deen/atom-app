@@ -324,6 +324,7 @@ export async function POST(req: Request) {
       logsResult,
       compensationResult,
       staffResult,
+      payrollStaffRolesResult,
       adjustmentsResult,
       paymentVoidsResult,
     ] = await Promise.all([
@@ -339,6 +340,7 @@ export async function POST(req: Request) {
         .or(`effective_until.is.null,effective_until.gt.${monthStart}`)
         .limit(10000),
       admin.from('profiles').select('user_id,email,first_name,last_name,role').in('role', [...STAFF_ROLES]).limit(10000),
+      admin.from('staff_payroll_staff_profiles').select('staff_user_id,primary_role,employment_status').limit(10000),
       admin.from('staff_payroll_monthly_adjustments')
         .select('id,month_start,staff_user_id,adjustment_type,amount,reason,status,created_at,created_by_name_snapshot')
         .eq('month_start', monthStart).eq('status', 'active').limit(10000),
@@ -352,6 +354,7 @@ export async function POST(req: Request) {
       logsResult.error?.message ||
       compensationResult.error?.message ||
       staffResult.error?.message ||
+      payrollStaffRolesResult.error?.message ||
       adjustmentsResult.error?.message ||
       paymentVoidsResult.error?.message ||
       ''
@@ -371,6 +374,7 @@ export async function POST(req: Request) {
     const logs = logsResult.data ?? []
     const compensationProfiles = compensationResult.data ?? []
     const staffProfiles = staffResult.data ?? []
+    const payrollRoles = new Map((payrollStaffRolesResult.data ?? []).map((p: any) => [String(p.staff_user_id), String(p.primary_role)]))
     const adjustments = adjustmentsResult.data ?? []
 
     const sourceHashes = buildPayrollSourceHashes({
@@ -549,7 +553,9 @@ export async function POST(req: Request) {
 
       const fixedMonthlyBase = round2(Number(compensation?.fixed_monthly_base ?? 0))
       const bonusEligible = Boolean(compensation?.bonus_eligible)
-      const role = profile.role ? String(profile.role) : null
+      // Payroll classification is authoritative even when login profile role differs
+      // (e.g. Shehab: login coach, payroll admin).
+      const role = payrollRoles.get(staffUserId) ?? (profile.role ? String(profile.role) : null)
       const sessionRate =
         role === 'assistant_coach'
           ? 0
