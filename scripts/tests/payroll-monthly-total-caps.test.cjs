@@ -39,7 +39,7 @@ test('Approval refuses older uncapped drafts, and UI discloses policy',()=>{
  assert.match(approve,/Number\(row\.salary_before_adjustments\s*\?\?\s*0\)/)
  assert.match(ui,/Individual admin monthly caps/)
  assert.match(ui,/adminSalaryCaps: Object.fromEntries/)
- assert.match(ui,/Head Coach cap is 100,000 EGP/)
+ assert.match(ui,/Head Coach remains capped at 100,000 EGP/)
 })
 test('Historical November scenario caps staff without reallocating excess to head coach',()=>{
  const rows=[
