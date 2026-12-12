@@ -41,6 +41,9 @@ jobs:
       - name: Payroll owner monthly coaching Staging contract
         run: node --test scripts/tests/payroll-1455-targeted-staging.test.cjs
 
+      - name: Payroll November 2026 net total caps
+        run: node --test scripts/tests/payroll-monthly-total-caps.test.cjs
+
       - name: Build
         run: npm run build
 
