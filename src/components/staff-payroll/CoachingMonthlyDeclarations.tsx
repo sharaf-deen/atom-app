@@ -51,7 +51,7 @@ export default function CoachingMonthlyDeclarations({initialMonth,adminView}:{in
     {model.ownerPreview.length===0
       ? <p className="text-sm text-black/60">No owner monthly totals recorded for this month.</p>
       : <div className="overflow-x-auto"><table className="w-full min-w-[590px] text-left text-sm"><thead><tr className="border-b"><th className="py-2 pr-3">Staff</th><th className="py-2 pr-3">Owner sessions</th><th className="py-2 pr-3">Approved programme sessions</th><th className="py-2">Reconciliation</th></tr></thead><tbody>
-        {model.ownerPreview.map(x=><tr key={x.staff_user_id} className="border-b last:border-b-0"><td className="py-2 pr-3">{x.staff_name}</td><td className="py-2 pr-3">{x.owner_sessions}</td><td className="py-2 pr-3">{x.native_approved_sessions}</td><td className="py-2">{x.status==='native_reconciled'?'Matched — counted once':x.status==='native_conflict_blocked'?'Conflict — blocked':'Stored — not yet included in payroll'}</td></tr>)}
+        {model.ownerPreview.map(x=><tr key={x.staff_user_id} className="border-b last:border-b-0"><td className="py-2 pr-3">{x.staff_name}</td><td className="py-2 pr-3">{x.owner_sessions}</td><td className="py-2 pr-3">{x.native_approved_sessions}</td><td className="py-2">{x.status==='native_reconciled'?'Matched — counted once':x.status==='native_conflict_blocked'?'Conflict — blocked':'Draft only — approval blocked'}</td></tr>)}
       </tbody></table></div>}
     {model.ownerPreview.some(x=>x.status==='native_conflict_blocked')&&<p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">Programme declarations do not agree with the owner totals. Do not approve payroll until reconciled.</p>}
   </section>}
