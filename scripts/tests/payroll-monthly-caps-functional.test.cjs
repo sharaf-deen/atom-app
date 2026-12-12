@@ -76,11 +76,10 @@ test('guarantee above cap fails rather than suppressing guaranteed coaching',()=
  const {error}=run(row)
  assert.deepEqual(error,{status:409,ok:false,error:'PAYROLL_GUARANTEE_EXCEEDS_CAP',details:'Admin'})
 })
-test('small and zero weighted variables never create NaN',()=>{
+test('cap allocation blocks missing weighted tasks rather than fabricating pay',()=>{
  const row=salary({name:'Admin',role:'admin',guarantee:19000,variable:5000,weights:[0,0]})
- run(row)
- assert.equal(row.calculated_salary,20000)
- assert.equal(row.non_coaching_variable_pay,1000)
+ const {error}=run(row)
+ assert.deepEqual(error,{status:409,ok:false,error:'PAYROLL_CAP_TASK_BREAKDOWN_MISSING',details:'Admin'})
 })
 test('excess variable remains unallocated; does not increase head coach',()=>{
  const sharaf=salary({name:'Sharaf',role:'head_coach',guarantee:37450,variable:108644.64,deduction:20000})
