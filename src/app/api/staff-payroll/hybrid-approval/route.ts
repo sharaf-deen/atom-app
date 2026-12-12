@@ -65,7 +65,7 @@ export async function POST(req:Request){
       const approvalNote=cleanString(body?.approvalNote??body?.approval_note,2000)
       const {data:snapshot,error:snapshotError}=await admin
         .from('staff_payroll_monthly_snapshots')
-        .select('id,month_start,status,rate_model,staff_count,missing_hours_task_count,unconfigured_staff_count,calculated_payroll_total,financial_source_hash,task_source_hash,compensation_source_hash,staff_source_hash,draft_snapshot_hash,draft_calculation_hash,coach_session_rate,head_coach_session_rate,coach_session_count,head_coach_session_count,guaranteed_coaching_payroll,variable_payroll_percent,safety_reserve_percent,safety_reserve_amount,variable_payroll_pool,fixed_base_payroll,variable_pool_weighted_hours,variable_weighted_hour_value,eligible_revenue_scope,bonus_pool_percent,membership_revenue,membership_payment_count,paid_membership_refunds,paid_membership_refund_count,net_membership_revenue,eligible_operating_expenses,eligible_expense_count,excluded_payroll_expenses,excluded_payroll_expense_count,operating_result_before_payroll,guaranteed_payroll,minimum_task_payroll,available_result_after_guaranteed_payroll,performance_bonus_pool,dynamic_task_supplement_pool,salary_before_adjustments_total,manual_bonus_total,manual_deduction_total,net_manual_adjustment_total')
+        .select('id,month_start,status,rate_model,admin_salary_caps,staff_count,missing_hours_task_count,unconfigured_staff_count,calculated_payroll_total,financial_source_hash,task_source_hash,compensation_source_hash,staff_source_hash,draft_snapshot_hash,draft_calculation_hash,coach_session_rate,head_coach_session_rate,coach_session_count,head_coach_session_count,guaranteed_coaching_payroll,variable_payroll_percent,safety_reserve_percent,safety_reserve_amount,variable_payroll_pool,fixed_base_payroll,variable_pool_weighted_hours,variable_weighted_hour_value,eligible_revenue_scope,bonus_pool_percent,membership_revenue,membership_payment_count,paid_membership_refunds,paid_membership_refund_count,net_membership_revenue,eligible_operating_expenses,eligible_expense_count,excluded_payroll_expenses,excluded_payroll_expense_count,operating_result_before_payroll,guaranteed_payroll,minimum_task_payroll,available_result_after_guaranteed_payroll,performance_bonus_pool,dynamic_task_supplement_pool,salary_before_adjustments_total,manual_bonus_total,manual_deduction_total,net_manual_adjustment_total')
         .eq('id',snapshotId).maybeSingle()
 
       if(snapshotError) return json(500,{ok:false,error:'SNAPSHOT_LOOKUP_FAILED',details:snapshotError.message})
@@ -121,20 +121,31 @@ export async function POST(req:Request){
       // Recheck effective monthly salary caps on approval, including older drafts.
       // Payroll roles are authoritative; refuse stale role snapshots.
       if (monthStart >= '2026-11-01') {
+        // Old drafts have no owner-selected caps and must be recalculated.
+        const caps = snapshot.admin_salary_caps
+        if (!caps || typeof caps !== 'object' || Array.isArray(caps)) {
+          return json(409,{ok:false,error:'ADMIN_SALARY_CAPS_RECALC_REQUIRED'})
+        }
         const payrollRoles = new Map<string,string>((payrollStaffRolesResult.data ?? [])
           .map((p:any) => [String(p.staff_user_id),String(p.primary_role)]))
+        const expectedAdminIds = (calculationsResult.data ?? [])
+          .filter((row:any) => ['admin','reception','super_admin'].includes(
+            payrollRoles.get(String(row.staff_user_id)) ?? String(row.staff_role_snapshot ?? '')))
+          .map((row:any) => String(row.staff_user_id))
+        if (Object.keys(caps).length !== expectedAdminIds.length ||
+          Object.keys(caps).some((id) => !expectedAdminIds.includes(id))) {
+          return json(409,{ok:false,error:'ADMIN_SALARY_CAPS_STAFF_MISMATCH'})
+        }
         const invalidRow = (calculationsResult.data ?? []).find((row:any) => {
           const role = payrollRoles.get(String(row.staff_user_id)) ?? String(row.staff_role_snapshot ?? '')
           if (role !== String(row.staff_role_snapshot ?? '')) return true
-          const fortyKStaffIds = new Set([
-            '47962c81-d283-4724-b409-3ecdc54fa506', // Ammar Jybril
-            'd55001d9-b39a-447f-8c8f-f956c9d9149b', // Coach Shehab
-            'f7615fbb-d77a-4655-ab2a-0dd564ba1a0a', // Mohamed Shawki
-          ])
           const cap = role === 'head_coach' ? 100000 :
             ['admin','reception','super_admin'].includes(role)
-              ? fortyKStaffIds.has(String(row.staff_user_id)) ? 40000 : 20000
+              ? Number((caps as Record<string,unknown>)[String(row.staff_user_id)])
               : null
+          if (['admin','reception','super_admin'].includes(role) &&
+            (!Object.prototype.hasOwnProperty.call(caps,row.staff_user_id) ||
+              !Number.isFinite(cap) || cap! < 0 || cap! > 100000000)) return true
           if (role === 'head_coach') {
             // An advance is part of the 100k entitlement even though it
             // reduces cash still payable. Reject old net-capped drafts.
