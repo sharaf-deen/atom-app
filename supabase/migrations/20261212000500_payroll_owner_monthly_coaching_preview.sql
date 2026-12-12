@@ -52,7 +52,8 @@ native AS (
     d.staff_user_id,
     COALESCE(SUM(d.declared_sessions) FILTER (WHERE d.status = 'approved'), 0)::bigint AS approved_sessions,
     COALESCE(SUM(d.declared_sessions) FILTER (WHERE d.status = 'submitted'), 0)::bigint AS submitted_sessions,
-    COUNT(*)::bigint AS n_rows
+    COUNT(*)::bigint AS n_rows,
+    COUNT(*) FILTER (WHERE d.status = 'approved')::bigint AS approved_rows
   FROM public.staff_payroll_coaching_monthly_declarations d
   WHERE d.month_start = p_month_start
   GROUP BY d.staff_user_id
@@ -65,12 +66,12 @@ SELECT
   COALESCE(n.submitted_sessions, 0) AS native_submitted_sessions,
   CASE
     WHEN COALESCE(n.n_rows, 0) = 0 THEN 'owner_total_pending_native_integration'
-    WHEN n.submitted_sessions = 0 AND n.approved_sessions = o.declared_sessions THEN 'native_reconciled'
+    WHEN n.n_rows = n.approved_rows AND n.approved_sessions = o.declared_sessions THEN 'native_reconciled'
     ELSE 'native_conflict_blocked'
   END AS status,
   CASE
     WHEN COALESCE(n.n_rows, 0) = 0 THEN o.declared_sessions::bigint
-    WHEN n.submitted_sessions = 0 AND n.approved_sessions = o.declared_sessions THEN n.approved_sessions
+    WHEN n.n_rows = n.approved_rows AND n.approved_sessions = o.declared_sessions THEN n.approved_sessions
     ELSE NULL::bigint
   END AS effective_sessions
 FROM owner_totals o
