@@ -886,7 +886,7 @@ export async function POST(req: Request) {
         head_coach_session_count: headCoachSessionCount,
         guaranteed_coaching_payroll: guaranteedCoachingPayroll,
         fixed_base_payroll: fixedBasePayroll,
-        variable_payroll_pool: allocation.allocated,
+        variable_payroll_pool: effectiveVariablePool,
         variable_pool_weighted_hours: variablePoolWeightedHours,
         variable_weighted_hour_value: variableWeightedHourValue,
         operating_result_before_payroll: operatingResultBeforePayroll,
