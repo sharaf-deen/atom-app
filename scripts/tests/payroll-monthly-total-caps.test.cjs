@@ -30,8 +30,8 @@ test('Capped variable is reported as effective allocation, with no silent redist
 })
 test('Approval refuses older uncapped drafts, and UI discloses policy',()=>{
  assert.match(approve,/PAYROLL_MONTHLY_CAP_EXCEEDED/)
- assert.match(approve,/monthStart>='2026-11-01'/)
- assert.match(approve,/Number\(row\.calculated_salary\?\?0\)>cap/)
+ assert.match(approve,/monthStart\s*>=\s*'2026-11-01'/)
+ assert.match(approve,/Number\(row\.calculated_salary\s*\?\?\s*0\)\s*>\s*cap/)
  assert.match(ui,/total net salary cap of 20,000 EGP/)
  assert.match(ui,/100,000 EGP for Head Coach/)
 })
