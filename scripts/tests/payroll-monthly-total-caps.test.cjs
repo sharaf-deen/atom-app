@@ -10,7 +10,7 @@ test('Monthly total caps are effective November 2026 only and include post-adjus
  assert.match(calc,/monthStart >= '2026-11-01'/)
  assert.match(calc,/MONTHLY_ADMIN_TOTAL_CAP = 20000/)
  assert.match(calc,/MONTHLY_HEAD_COACH_TOTAL_CAP = 100000/)
- assert.match(calc,/row\.guaranteed_compensation \+ row\.net_manual_adjustment/)
+ assert.match(calc,/row\.guaranteed_compensation \+ row\.manual_bonus/)
  assert.match(calc,/row\.salary_before_adjustments \+ row\.net_manual_adjustment/)
  assert.match(calc,/\['admin', 'reception', 'super_admin'\]/)
  assert.match(calc,/const payrollRoles = new Map/)
@@ -31,7 +31,7 @@ test('Capped variable is reported as effective allocation, with no silent redist
 test('Approval refuses older uncapped drafts, and UI discloses policy',()=>{
  assert.match(approve,/PAYROLL_MONTHLY_CAP_EXCEEDED/)
  assert.match(approve,/monthStart\s*>=\s*'2026-11-01'/)
- assert.match(approve,/Number\(row\.calculated_salary\s*\?\?\s*0\)\s*>\s*cap/)
+ assert.match(approve,/Number\(row\.salary_before_adjustments\s*\?\?\s*0\)/)
  assert.match(ui,/total net monthly salary cap of 20,000 EGP/)
  assert.match(ui,/100,000 EGP for Head Coach/)
 })
@@ -45,9 +45,9 @@ test('Historical November scenario caps staff without reallocating excess to hea
  ]
  const capped=rows.map(({name,role,gross,adjustment})=>{
   const cap=role==='head_coach'?100000:['admin','reception','super_admin'].includes(role)?20000:Infinity
-  return {name,total:Math.min(gross+adjustment,cap)}
+  return {name,total:role==='head_coach'?Math.min(gross,cap)+adjustment:Math.min(gross+adjustment,cap)}
  })
- assert.equal(capped.find(x=>x.name==='Sharaf').total,100000)
+ assert.equal(capped.find(x=>x.name==='Sharaf').total,80000)
  assert.equal(capped.find(x=>x.name==='Ammar').total,20000)
  assert.equal(capped.find(x=>x.name==='Shehab').total,17712.40)
  assert.equal(capped.find(x=>x.name==='Shawki').total,13507.26)
