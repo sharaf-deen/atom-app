@@ -1,7 +1,8 @@
 'use client'
 import React from 'react'
 type Row={id:string;staff_name:string;payroll_task_id:string;declared_sessions:number;declared_hours:number;scheduled_assignments:number;status:string;coach_note:string;review_note:string|null}
-type Model={ok:boolean;tasks:{id:string;name:string}[];declarations:Row[];isAdmin:boolean;staff:{staff_user_id:string;name:string;primary_role:string;employment_status:string}[]}
+type OwnerPreview={staff_user_id:string;staff_name:string;owner_sessions:number;native_approved_sessions:number;native_submitted_sessions:number;status:'owner_total_pending_native_integration'|'native_reconciled'|'native_conflict_blocked';effective_sessions:number|null}
+type Model={ok:boolean;tasks:{id:string;name:string}[];declarations:Row[];isAdmin:boolean;staff:{staff_user_id:string;name:string;primary_role:string;employment_status:string}[];ownerPreview:OwnerPreview[]}
 export default function CoachingMonthlyDeclarations({initialMonth,adminView}:{initialMonth:string;adminView:boolean}){
  const [month,setMonth]=React.useState(initialMonth)
  const [model,setModel]=React.useState<Model|null>(null)
@@ -44,6 +45,16 @@ export default function CoachingMonthlyDeclarations({initialMonth,adminView}:{in
   {error&&<p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-red-800">{error}</p>}
   {success&&<p role="status" className="rounded-xl border border-green-300 bg-green-50 p-4 text-green-800">{success}</p>}
   {!model&&<p>Loading monthly declarations…</p>}
+  {model&&adminView&&<section className="space-y-3 rounded-2xl border bg-white p-5" aria-label="Owner-confirmed monthly coaching totals">
+    <h2 className="text-xl font-semibold">Owner-confirmed coaching totals</h2>
+    <p className="text-sm text-black/70">Read-only monthly reference. These counts are not additional paid sessions. Programme declarations replace these totals when reconciled, never add to them. Any mismatch blocks reconciliation.</p>
+    {model.ownerPreview.length===0
+      ? <p className="text-sm text-black/60">No owner monthly totals recorded for this month.</p>
+      : <div className="overflow-x-auto"><table className="w-full min-w-[590px] text-left text-sm"><thead><tr className="border-b"><th className="py-2 pr-3">Staff</th><th className="py-2 pr-3">Owner sessions</th><th className="py-2 pr-3">Approved programme sessions</th><th className="py-2">Reconciliation</th></tr></thead><tbody>
+        {model.ownerPreview.map(x=><tr key={x.staff_user_id} className="border-b last:border-b-0"><td className="py-2 pr-3">{x.staff_name}</td><td className="py-2 pr-3">{x.owner_sessions}</td><td className="py-2 pr-3">{x.native_approved_sessions}</td><td className="py-2">{x.status==='native_reconciled'?'Matched — counted once':x.status==='native_conflict_blocked'?'Conflict — blocked':'Draft only — approval blocked'}</td></tr>)}
+      </tbody></table></div>}
+    {model.ownerPreview.some(x=>x.status==='native_conflict_blocked')&&<p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">Programme declarations do not agree with the owner totals. Do not approve payroll until reconciled.</p>}
+  </section>}
   {model&&adminView&&<form className="grid gap-3 rounded-2xl border bg-white p-5 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();void post({action:'submit',month,staffId,taskId,sessions:Number(count),hours:Number(hours),note})}}>
    <h2 className="sm:col-span-2 text-lg font-semibold">Record coach WhatsApp declaration</h2>
    <label className="text-sm">Staff member (canonical payroll account)<select required className="mt-1 w-full rounded-xl border p-3" value={staffId} onChange={e=>setStaffId(e.target.value)}><option value="">Choose staff</option>{model.staff.filter(x=>x.employment_status==='active').map(x=><option key={x.staff_user_id} value={x.staff_user_id}>{x.name} · {x.primary_role}</option>)}</select></label>

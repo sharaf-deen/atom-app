@@ -41,6 +41,13 @@ export async function GET(req: Request) {
   const monthEnd = nextMonth(month)
   const isAdmin = me.role === 'super_admin'
   const admin = getSupabaseAdminClientCached()
+  // Read-only, Super Admin-authenticated preview of owner-confirmed monthly totals.
+  // Service role cannot call this RPC: it deliberately requires auth.uid().
+  const { data: ownerPreview, error: ownerPreviewError } = await
+    (createSupabaseServerActionClient() as any).rpc('staff_payroll_owner_coaching_preview_v1', {
+      p_month_start: monthStart,
+    })
+  if (ownerPreviewError) return json({ ok: false, error: 'OWNER_COACHING_PREVIEW_FAILED' }, 500)
 
   let declarationsQuery = admin.from('staff_payroll_coaching_monthly_declarations')
     .select('id,month_start,staff_user_id,submitted_by,payroll_task_id,declared_sessions,declared_hours,coach_note,status,review_note,reviewed_at,monthly_task_log_id,updated_at')
@@ -101,7 +108,7 @@ export async function GET(req: Request) {
   }))
   return json({
     ok: true, month, staffId: null, isAdmin,
-    tasks: tasksResult.data ?? [], declarations,
+    tasks: tasksResult.data ?? [], declarations, ownerPreview: ownerPreview ?? [],
     staff: isAdmin
       ? (profilesResult.data ?? []).map((row: any) => ({
         ...row, name: namesById.get(String(row.staff_user_id)) ?? 'Staff',
