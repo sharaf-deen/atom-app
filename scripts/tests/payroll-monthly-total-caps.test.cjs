@@ -9,8 +9,8 @@ const ui=read('src/components/staff-payroll/StaffPayrollHybridOfficialManager.ts
 test('Monthly total caps are effective November 2026 only and include post-adjustment salary',()=>{
  assert.match(calc,/monthStart >= '2026-11-01'/)
  assert.match(calc,/MONTHLY_ADMIN_TOTAL_CAP = 20000/)
- assert.match(calc,/MONTHLY_NAMED_ADMIN_TOTAL_CAP = 40000/)
- assert.match(calc,/FORTY_K_ADMIN_STAFF_IDS\.has\(row\.staff_user_id\)/)
+ assert.match(calc,/adminSalaryCaps\[row\.staff_user_id\]/)
+ assert.match(calc,/admin_salary_caps: adminSalaryCaps/)
  assert.match(calc,/MONTHLY_HEAD_COACH_TOTAL_CAP = 100000/)
  assert.match(calc,/row\.guaranteed_compensation \+ row\.manual_bonus/)
  assert.match(calc,/row\.salary_before_adjustments \+ row\.net_manual_adjustment/)
@@ -32,12 +32,14 @@ test('Capped variable is reported as effective allocation, with no silent redist
 })
 test('Approval refuses older uncapped drafts, and UI discloses policy',()=>{
  assert.match(approve,/PAYROLL_MONTHLY_CAP_EXCEEDED/)
- assert.match(approve,/fortyKStaffIds\.has\(String\(row\.staff_user_id\)\)/)
+ assert.match(approve,/ADMIN_SALARY_CAPS_RECALC_REQUIRED/)
+ assert.match(approve,/const caps = snapshot.admin_salary_caps/)
+ assert.match(approve,/ADMIN_SALARY_CAPS_STAFF_MISMATCH/)
  assert.match(approve,/monthStart\s*>=\s*'2026-11-01'/)
  assert.match(approve,/Number\(row\.salary_before_adjustments\s*\?\?\s*0\)/)
- assert.match(ui,/total net monthly salary cap of 40,000 EGP each/)
- assert.match(ui,/Other admin\/reception staff remain capped at 20,000 EGP/)
- assert.match(ui,/Head Coach cap is 100,000 EGP/)
+ assert.match(ui,/Individual admin monthly caps/)
+ assert.match(ui,/adminSalaryCaps: Object.fromEntries/)
+ assert.match(ui,/Head Coach remains capped at 100,000 EGP/)
 })
 test('Historical November scenario caps staff without reallocating excess to head coach',()=>{
  const rows=[

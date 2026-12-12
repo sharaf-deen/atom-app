@@ -190,6 +190,17 @@ export function buildPayrollSnapshotHash(snapshot: Record<string, any>) {
     }
   }
 
+  // New drafts bind owner-chosen per-employee caps to the approval hash.
+  // Legacy snapshots (NULL/undefined) retain their historical hashes.
+  if (snapshot.admin_salary_caps != null) {
+    const caps = snapshot.admin_salary_caps
+    core.admin_salary_caps = Object.fromEntries(
+      Object.entries(caps as Record<string, unknown>)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([id, value]) => [id, normalizeNumber(value)])
+    )
+  }
+
   if (snapshot.rate_model === 'hybrid_payroll') {
     for (const key of [
       'variable_payroll_percent',

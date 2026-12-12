@@ -12,7 +12,7 @@ const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100
 // Run the actual TypeScript-compatible calculation block in isolation. No copied implementation.
 const applyCap = new Function('row', 'monthStart', 'round2', 'json',
   'MONTHLY_ADMIN_TOTAL_CAP', 'MONTHLY_HEAD_COACH_TOTAL_CAP',
-  'MONTHLY_NAMED_ADMIN_TOTAL_CAP', 'FORTY_K_ADMIN_STAFF_IDS', capBody)
+  'adminSalaryCaps', capBody)
 const json = (status, payload) => ({ status, ...payload })
 const fortyKIds = new Set([
   '47962c81-d283-4724-b409-3ecdc54fa506',
@@ -38,8 +38,15 @@ function salary({name, role, guarantee, variable, deduction=0, bonus=0, weights=
     })),
   }
 }
-function run(row,month='2026-11-01'){
-  const error=applyCap(row,month,round2,json,20000,100000,40000,fortyKIds)
+function run(row,month='2026-11-01',capOverrides={}){
+  const adminSalaryCaps = {
+    [staffIds.Ammar]: 40000,
+    [staffIds.Shehab]: 40000,
+    [staffIds.Shawki]: 40000,
+    'unlisted-staff': 20000,
+    ...capOverrides,
+  }
+  const error=applyCap(row,month,round2,json,20000,100000,adminSalaryCaps)
   return {row,error}
 }
 test('real block includes Sharaf 20k advance inside total 100k entitlement',()=>{
@@ -131,4 +138,19 @@ test('unlisted admin remains capped at 20k, not 40k',()=>{
  const row=salary({name:'Other Admin',role:'admin',guarantee:5000,variable:45000})
  run(row)
  assert.equal(row.calculated_salary,20000)
+})
+
+test('Owner may select different caps for each admin every month', () => {
+ const ammar=salary({name:'Ammar',role:'reception',guarantee:7200,variable:70000})
+ const shehab=salary({name:'Shehab',role:'admin',guarantee:8400,variable:70000})
+ const shawki=salary({name:'Shawki',role:'admin',guarantee:1600,variable:70000})
+ const overrides={
+  [staffIds.Ammar]:30000,
+  [staffIds.Shehab]:25000,
+  [staffIds.Shawki]:45000,
+ }
+ for(const row of [ammar,shehab,shawki]) run(row,'2026-11-01',overrides)
+ assert.equal(ammar.calculated_salary,30000)
+ assert.equal(shehab.calculated_salary,25000)
+ assert.equal(shawki.calculated_salary,45000)
 })
