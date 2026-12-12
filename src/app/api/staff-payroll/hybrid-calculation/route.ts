@@ -38,7 +38,7 @@ const DEFAULT_COACH_RATE = 400
 const DEFAULT_HEAD_COACH_RATE = 300
 const DEFAULT_SAFETY_RESERVE_PERCENT = 0
 const DEFAULT_RESIDUAL_POOL_PERCENT = 80
-// Effective November 2026. Limits apply to TOTAL net monthly pay, including coaching.
+// Effective November 2026. Limits apply to TOTAL monthly entitlement before deductions, including coaching.
 const MONTHLY_ADMIN_TOTAL_CAP = 20000
 const MONTHLY_NAMED_ADMIN_TOTAL_CAP = 40000
 // Stable Production staff_user_id identifiers, not display names or login roles.
@@ -708,7 +708,7 @@ export async function POST(req: Request) {
       )
       row.net_manual_adjustment = round2(row.manual_bonus - row.manual_deduction)
       row.calculated_salary = round2(row.salary_before_adjustments + row.net_manual_adjustment)
-      // A staff member's total net monthly pay is capped; no salary component
+      // A staff member's total monthly entitlement before deductions is capped; no salary component
       // is fabricated or suppressed. Unused variable pool stays unallocated.
       // Historical payroll months before November 2026 are unaffected.
       const monthlyCap = monthStart >= '2026-11-01'
@@ -719,13 +719,8 @@ export async function POST(req: Request) {
             : null
         : null
       if (monthlyCap !== null) {
-        // Head Coach's 100k is a total monthly entitlement INCLUDING any
-        // advance already received. Do not let a salary-advance deduction
-        // increase the variable entitlement (the balance due is 100k minus advance).
-        // Other admin/reception caps remain net-after-adjustments as before.
-        const nonVariableForCap = row.staff_role_snapshot === 'head_coach'
-          ? round2(row.guaranteed_compensation + row.manual_bonus)
-          : round2(row.guaranteed_compensation + row.net_manual_adjustment)
+        // Deductions (including advances) reduce payable salary, never expand entitlement.
+        const nonVariableForCap = round2(row.guaranteed_compensation + row.manual_bonus)
         if (nonVariableForCap > monthlyCap) {
           return json(409, { ok: false, error: 'PAYROLL_GUARANTEE_EXCEEDS_CAP',
             details: row.staff_name_snapshot })
