@@ -13,6 +13,10 @@ test('Monthly total caps are effective November 2026 only and include post-adjus
  assert.match(calc,/row\.guaranteed_compensation \+ row\.net_manual_adjustment/)
  assert.match(calc,/row\.salary_before_adjustments \+ row\.net_manual_adjustment/)
  assert.match(calc,/\['admin', 'reception', 'super_admin'\]/)
+ assert.match(calc,/const payrollRoles = new Map/)
+ assert.match(calc,/payrollRoles\.get\(staffUserId\)/)
+ assert.match(approve,/payrollRoles\.get\(String\(row\.staff_user_id\)\)/)
+
  assert.match(calc,/PAYROLL_GUARANTEE_EXCEEDS_CAP/)
 })
 test('Capped variable is reported as effective allocation, with no silent redistribution',()=>{
