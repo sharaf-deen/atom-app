@@ -34,50 +34,64 @@ RETURNS TABLE (
   status text,
   effective_sessions bigint
 )
-LANGUAGE sql STABLE SECURITY DEFINER
+LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = public, payroll_reconciliation_private
 AS $$
-WITH actor_check AS (
-  SELECT auth.uid() AS actor
-  WHERE auth.uid() IS NOT NULL AND public.is_super_admin(auth.uid())
-),
-owner_totals AS (
-  SELECT t.month_start, t.staff_user_id, t.declared_sessions
-  FROM payroll_reconciliation_private.owner_confirmed_coaching_totals t
-  WHERE t.month_start = p_month_start
-    AND EXISTS (SELECT 1 FROM actor_check)
-),
-native AS (
+DECLARE
+  v_native jsonb := '[]'::jsonb;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.is_super_admin(auth.uid()) THEN
+    RETURN;
+  END IF;
+
+  -- Old Staging migration baselines do not yet create this native table.
+  -- Resolve it dynamically so fresh DB Reset works; never create a placeholder
+  -- native payroll table or fabricate approved sessions.
+  IF to_regclass('public.staff_payroll_coaching_monthly_declarations') IS NOT NULL THEN
+    EXECUTE $native$
+      SELECT COALESCE(jsonb_agg(to_jsonb(d)), '[]'::jsonb)
+      FROM (
+        SELECT staff_user_id, declared_sessions, status
+        FROM public.staff_payroll_coaching_monthly_declarations
+        WHERE month_start = $1
+      ) d
+    $native$ INTO v_native USING p_month_start;
+  END IF;
+
+  RETURN QUERY
+  WITH native AS (
+    SELECT d.staff_user_id,
+      COALESCE(SUM(d.declared_sessions) FILTER (WHERE d.status = 'approved'), 0)::bigint AS approved_sessions,
+      COALESCE(SUM(d.declared_sessions) FILTER (WHERE d.status = 'submitted'), 0)::bigint AS submitted_sessions,
+      COUNT(*)::bigint AS n_rows,
+      COUNT(*) FILTER (WHERE d.status = 'approved')::bigint AS approved_rows
+    FROM jsonb_to_recordset(v_native) AS d(
+      staff_user_id uuid, declared_sessions integer, status text
+    )
+    GROUP BY d.staff_user_id
+  )
   SELECT
-    d.staff_user_id,
-    COALESCE(SUM(d.declared_sessions) FILTER (WHERE d.status = 'approved'), 0)::bigint AS approved_sessions,
-    COALESCE(SUM(d.declared_sessions) FILTER (WHERE d.status = 'submitted'), 0)::bigint AS submitted_sessions,
-    COUNT(*)::bigint AS n_rows,
-    COUNT(*) FILTER (WHERE d.status = 'approved')::bigint AS approved_rows
-  FROM public.staff_payroll_coaching_monthly_declarations d
-  WHERE d.month_start = p_month_start
-  GROUP BY d.staff_user_id
-)
-SELECT
-  o.staff_user_id,
-  concat_ws(' ', p.first_name, p.last_name) AS staff_name,
-  o.declared_sessions AS owner_sessions,
-  COALESCE(n.approved_sessions, 0) AS native_approved_sessions,
-  COALESCE(n.submitted_sessions, 0) AS native_submitted_sessions,
-  CASE
-    WHEN COALESCE(n.n_rows, 0) = 0 THEN 'owner_total_pending_native_integration'
-    WHEN n.n_rows = n.approved_rows AND n.approved_sessions = o.declared_sessions THEN 'native_reconciled'
-    ELSE 'native_conflict_blocked'
-  END AS status,
-  CASE
-    WHEN COALESCE(n.n_rows, 0) = 0 THEN o.declared_sessions::bigint
-    WHEN n.n_rows = n.approved_rows AND n.approved_sessions = o.declared_sessions THEN n.approved_sessions
-    ELSE NULL::bigint
-  END AS effective_sessions
-FROM owner_totals o
-JOIN public.profiles p ON p.user_id = o.staff_user_id
-LEFT JOIN native n ON n.staff_user_id = o.staff_user_id
-ORDER BY staff_name;
+    o.staff_user_id, concat_ws(' ', p.first_name, p.last_name),
+    o.declared_sessions, COALESCE(n.approved_sessions, 0),
+    COALESCE(n.submitted_sessions, 0),
+    CASE
+      WHEN COALESCE(n.n_rows, 0) = 0 THEN 'owner_total_pending_native_integration'
+      WHEN n.n_rows = n.approved_rows AND n.approved_sessions = o.declared_sessions
+        THEN 'native_reconciled'
+      ELSE 'native_conflict_blocked'
+    END,
+    CASE
+      WHEN COALESCE(n.n_rows, 0) = 0 THEN o.declared_sessions::bigint
+      WHEN n.n_rows = n.approved_rows AND n.approved_sessions = o.declared_sessions
+        THEN n.approved_sessions
+      ELSE NULL::bigint
+    END
+  FROM payroll_reconciliation_private.owner_confirmed_coaching_totals o
+  JOIN public.profiles p ON p.user_id = o.staff_user_id
+  LEFT JOIN native n ON n.staff_user_id = o.staff_user_id
+  WHERE o.month_start = p_month_start
+  ORDER BY concat_ws(' ', p.first_name, p.last_name);
+END;
 $$;
 
 REVOKE ALL ON FUNCTION public.staff_payroll_owner_coaching_preview_v1(date)
