@@ -14,8 +14,8 @@ The migration adds a read-only, Super Admin-gated RPC:
 
 ## Resolution rules
 
-1. **No native declarations:** `owner_total_pending_native_integration`, show owner count as available comparison value. Do **not** silently create payable work logs.
-2. **Native approved declarations equal owner total and zero pending declarations:** `native_reconciled`, use the native approved count **once**.
+1. **No native declarations:** `owner_total_pending_native_integration`, show owner count and use it for the **draft coaching guarantee only**. Do **not** silently create payable work logs or authorize final payroll.
+2. **All native declarations are approved and their session sum equals the owner total:** `native_reconciled`, use the native approved count **once**.
 3. **Partial, rejected, pending, excessive, or inconsistent native records:** `native_conflict_blocked`, `effective_sessions=NULL`. The app must block payroll finalization until reviewed.
 4. **Zero sessions:** legitimate zero; do not generate a dummy class.
 5. Existing administrative task logs and the personal EGP 20,000 November salary adjustment remain unchanged.
@@ -26,9 +26,11 @@ The migration adds a read-only, Super Admin-gated RPC:
 - [x] Unauthenticated database invocation of the RPC returned no staff rows.
 - [x] RPC execute privilege is restricted to authenticated and DB administration roles; routine also checks `is_super_admin(auth.uid())`.
 - [x] Production source data already validated separately: 8 staff × 1 row/month, 173 aggregate sessions, 0 November native declarations.
-- [ ] App Payroll UI consumes the preview and displays the data source and the conflict flag.
-- [ ] App Payroll salary calculation explicitly recognizes owner totals **only after an approved aggregate workflow**; never double counts native programme logs.
-- [ ] Automated tests: zero count, duplicate import retry, matching native, partial native, mismatched native, non-Super Admin, month already approved.
+- [x] App Payroll monthly coaching UI consumes the read-only preview and displays the source and conflicts.
+- [x] Hybrid Payroll draft calculation uses owner counts as **alternatives** to native coaching logs, never as additions. Approval is blocked while aggregate totals remain unmatched to approved native records.
+- [x] Staging transactional scenarios (all rolled back): owner-only count, submitted-native conflict, matching approved-native, mismatched approved-native; read-only unauthenticated RPC.
+- [x] Contract tests integrated into CI (including source hash, role guard, voided payment exclusion).
+- [ ] Full app-level E2E tests for draft calculation/approval, zero count, source changes, rejected-native conflict, and historical regression.
 - [ ] Staging end-to-end pay calculation, financial integrity checks, PR review and approval.
 - [ ] Production migration deployment through normal GitHub/Vercel/Supabase release process.
 
@@ -38,4 +40,4 @@ Never infer paid session duration from the number of sessions. Do not copy the c
 
 ## Technical follow-on
 
-The app's native RPC `staff_payroll_admin_record_coaching_month_v1` requires `payroll_task_id` and `declared_hours`, then the review RPC creates tasks. Since the manual totals have neither, directly using that RPC would fabricate source evidence. Add a dedicated approved aggregate intake and salary-calculation branch, or have the owner provide authentic programme and hours evidence before using native per-programme approval. This preparatory PR deliberately does **not** change the payroll calculator.
+The app's native RPC `staff_payroll_admin_record_coaching_month_v1` requires `payroll_task_id` and `declared_hours`, then the review RPC creates tasks. Since the manual totals have neither, directly using that RPC would fabricate source evidence. Add a dedicated approved aggregate intake and salary-calculation branch, or have the owner provide authentic programme and hours evidence before using native per-programme approval. The PR now updates the hybrid Payroll **draft** calculator and the integrity hash, but blocks final approval while manual aggregate totals are not corroborated by approved native programme declarations. It also excludes payments marked void in `atom_payment_voids` from revenue, preventing previously voided amounts from inflating salary calculations. The migration and application code are **not deployed to Production**.
