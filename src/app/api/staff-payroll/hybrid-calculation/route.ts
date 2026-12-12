@@ -38,6 +38,9 @@ const DEFAULT_COACH_RATE = 400
 const DEFAULT_HEAD_COACH_RATE = 300
 const DEFAULT_SAFETY_RESERVE_PERCENT = 0
 const DEFAULT_RESIDUAL_POOL_PERCENT = 80
+// Effective November 2026. Limits apply to TOTAL net monthly pay, including coaching.
+const MONTHLY_ADMIN_TOTAL_CAP = 20000
+const MONTHLY_HEAD_COACH_TOTAL_CAP = 100000
 
 function json(status: number, body: any) {
   const response = NextResponse.json(body, { status })
@@ -311,6 +314,7 @@ export async function POST(req: Request) {
       logsResult,
       compensationResult,
       staffResult,
+      payrollStaffRolesResult,
       adjustmentsResult,
       basisExclusionsResult,
     ] = await Promise.all([
@@ -326,6 +330,7 @@ export async function POST(req: Request) {
         .or(`effective_until.is.null,effective_until.gt.${monthStart}`)
         .limit(10000),
       admin.from('profiles').select('user_id,email,first_name,last_name,role').in('role', [...STAFF_ROLES]).limit(10000),
+      admin.from('staff_payroll_staff_profiles').select('staff_user_id,primary_role,employment_status').limit(10000),
       admin.from('staff_payroll_monthly_adjustments')
         .select('id,month_start,staff_user_id,adjustment_type,amount,reason,status,created_at,created_by_name_snapshot')
         .eq('month_start', monthStart).eq('status', 'active').limit(10000),
@@ -341,6 +346,7 @@ export async function POST(req: Request) {
       logsResult.error?.message ||
       compensationResult.error?.message ||
       staffResult.error?.message ||
+      payrollStaffRolesResult.error?.message ||
       adjustmentsResult.error?.message ||
       basisExclusionsResult.error?.message ||
       ''
@@ -359,6 +365,7 @@ export async function POST(req: Request) {
     const logs = logsResult.data ?? []
     const compensationProfiles = compensationResult.data ?? []
     const staffProfiles = staffResult.data ?? []
+    const payrollRoles = new Map<string, string>((payrollStaffRolesResult.data ?? []).map((p: any) => [String(p.staff_user_id), String(p.primary_role)]))
     const adjustments = adjustmentsResult.data ?? []
     const expenseBasisExclusions = basisExclusionsResult.data ?? []
 
@@ -530,7 +537,8 @@ export async function POST(req: Request) {
 
       const fixedMonthlyBase = round2(Number(compensation?.fixed_monthly_base ?? 0))
       const bonusEligible = Boolean(compensation?.bonus_eligible)
-      const role = profile.role ? String(profile.role) : null
+      // Payroll role is authoritative; login roles can differ (Shehab: coach login, admin payroll).
+      const role = payrollRoles.get(staffUserId) ?? (profile.role ? String(profile.role) : null)
       const sessionRate =
         role === 'assistant_coach'
           ? 0
@@ -663,6 +671,51 @@ export async function POST(req: Request) {
       )
       row.net_manual_adjustment = round2(row.manual_bonus - row.manual_deduction)
       row.calculated_salary = round2(row.salary_before_adjustments + row.net_manual_adjustment)
+      // A staff member's total net monthly pay is capped; no salary component
+      // is fabricated or suppressed. Unused variable pool stays unallocated.
+      // Historical payroll months before November 2026 are unaffected.
+      const monthlyCap = monthStart >= '2026-11-01'
+        ? row.staff_role_snapshot === 'head_coach'
+          ? MONTHLY_HEAD_COACH_TOTAL_CAP
+          : ['admin', 'reception', 'super_admin'].includes(String(row.staff_role_snapshot))
+            ? MONTHLY_ADMIN_TOTAL_CAP
+            : null
+        : null
+      if (monthlyCap !== null) {
+        const nonVariableNet = round2(row.guaranteed_compensation + row.net_manual_adjustment)
+        if (nonVariableNet > monthlyCap) {
+          return json(409, { ok: false, error: 'PAYROLL_GUARANTEE_EXCEEDS_CAP',
+            details: row.staff_name_snapshot })
+        }
+        const allowedVariable = round2(Math.max(0, monthlyCap - nonVariableNet))
+        if (row.non_coaching_variable_pay > allowedVariable) {
+          const cappedCents = Math.round(allowedVariable * 100)
+          const variableLines = row.task_rate_breakdown.filter((line) => !line.is_coaching && line.weighted_hours > 0)
+          const lineWeight = variableLines.reduce((sum, line) => sum + line.weighted_hours, 0)
+          if (cappedCents > 0 && lineWeight <= 0) {
+            return json(409, { ok: false, error: 'PAYROLL_CAP_TASK_BREAKDOWN_MISSING',
+              details: row.staff_name_snapshot })
+          }
+          let remainingCents = cappedCents
+          for (let i = 0; i < variableLines.length; i += 1) {
+            const line = variableLines[i]
+            const lineCents = i === variableLines.length - 1
+              ? remainingCents
+              : lineWeight > 0
+                ? Math.min(remainingCents, Math.floor(cappedCents * line.weighted_hours / lineWeight))
+                : 0
+            remainingCents -= lineCents
+            line.dynamic_supplement = round2(lineCents / 100)
+            line.amount = line.dynamic_supplement
+            line.effective_hourly_rate = line.actual_hours > 0 ? round2(line.amount / line.actual_hours) : 0
+          }
+          row.non_coaching_variable_pay = allowedVariable
+          row.task_compensation = allowedVariable
+          row.dynamic_task_supplement = allowedVariable
+          row.salary_before_adjustments = round2(row.guaranteed_compensation + allowedVariable)
+          row.calculated_salary = round2(row.salary_before_adjustments + row.net_manual_adjustment)
+        }
+      }
       row.adjustment_breakdown = staffAdjustments
         .map((item) => ({
           adjustment_id: String(item.id ?? ''),
@@ -689,6 +742,7 @@ export async function POST(req: Request) {
     const manualDeductionTotal = round2(rows.reduce((sum, row) => sum + row.manual_deduction, 0))
     const netManualAdjustmentTotal = round2(manualBonusTotal - manualDeductionTotal)
     const calculatedPayrollTotal = round2(rows.reduce((sum, row) => sum + row.calculated_salary, 0))
+    const effectiveVariablePool = round2(rows.reduce((sum, row) => sum + row.non_coaching_variable_pay, 0))
     const missingHoursTaskCount = rows.reduce((sum, row) => sum + row.missing_hours_task_count, 0)
     const unconfiguredStaffCount = rows.filter((row) => !row.compensation_configured).length
     const coachSessionCount = round2(
@@ -704,7 +758,7 @@ export async function POST(req: Request) {
     const variablePoolWeightedHours = round2(allocation.totalWeight)
     const variableWeightedHourValue =
       variablePoolWeightedHours > 0
-        ? Math.round((allocation.allocated / variablePoolWeightedHours) * 10000) / 10000
+        ? Math.round((effectiveVariablePool / variablePoolWeightedHours) * 10000) / 10000
         : 0
 
     const now = new Date().toISOString()
@@ -737,8 +791,8 @@ export async function POST(req: Request) {
       minimum_task_payroll: 0,
       available_result_after_guaranteed_payroll: availableAfterGuarantees,
       performance_bonus_pool: 0,
-      dynamic_task_supplement_pool: allocation.allocated,
-      variable_payroll_pool: allocation.allocated,
+      dynamic_task_supplement_pool: effectiveVariablePool,
+      variable_payroll_pool: effectiveVariablePool,
       variable_pool_weighted_hours: variablePoolWeightedHours,
       variable_weighted_hour_value: variableWeightedHourValue,
       salary_before_adjustments_total: salaryBeforeAdjustmentsTotal,
@@ -825,7 +879,7 @@ export async function POST(req: Request) {
         head_coach_session_count: headCoachSessionCount,
         guaranteed_coaching_payroll: guaranteedCoachingPayroll,
         fixed_base_payroll: fixedBasePayroll,
-        variable_payroll_pool: allocation.allocated,
+        variable_payroll_pool: effectiveVariablePool,
         variable_pool_weighted_hours: variablePoolWeightedHours,
         variable_weighted_hour_value: variableWeightedHourValue,
         operating_result_before_payroll: operatingResultBeforePayroll,
@@ -856,7 +910,7 @@ export async function POST(req: Request) {
         coachSessionCount,
         headCoachSessionCount,
         guaranteedCoachingPayroll,
-        variablePayrollPool: allocation.allocated,
+        variablePayrollPool: effectiveVariablePool,
         payrollExpenseBasisExcludedAmount: round2(payrollBasisExcludedAmount),
         calculatedPayrollTotal,
       },
