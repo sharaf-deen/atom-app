@@ -305,7 +305,7 @@ export async function POST(req: Request) {
       }
       const amount = Number(value)
       if (!Number.isFinite(amount) || amount < 0 || amount > 100000000 ||
-          Math.round(amount * 100) !== amount * 100) {
+          Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-6) {
         return json(400, { ok: false, error: 'INVALID_ADMIN_SALARY_CAP' })
       }
       adminSalaryCaps[id] = amount
