@@ -6,7 +6,7 @@ const read=(p)=>fs.readFileSync(path.resolve(__dirname,'../..',p),'utf8')
 const calc=read('src/app/api/staff-payroll/hybrid-calculation/route.ts')
 const approve=read('src/app/api/staff-payroll/hybrid-approval/route.ts')
 const ui=read('src/components/staff-payroll/StaffPayrollHybridOfficialManager.tsx')
-test('Monthly total caps are effective November 2026 only and include post-adjustment salary',()=>{
+test('Monthly total caps are effective November 2026 only and include entitlement before deductions',()=>{
  assert.match(calc,/monthStart >= '2026-11-01'/)
  assert.match(calc,/MONTHLY_ADMIN_TOTAL_CAP = 20000/)
  assert.match(calc,/adminSalaryCaps\[row\.staff_user_id\]/)
@@ -44,17 +44,17 @@ test('Approval refuses older uncapped drafts, and UI discloses policy',()=>{
 test('Historical November scenario caps staff without reallocating excess to head coach',()=>{
  const rows=[
   {name:'Sharaf',role:'head_coach',gross:146094.64,adjustment:-20000},
-  {name:'Ammar',role:'reception',gross:40860.44,adjustment:0},
-  {name:'Shehab',role:'admin',gross:17712.40,adjustment:0},
+  {name:'Ammar',role:'reception',gross:40860.44,adjustment:-3000},
+  {name:'Shehab',role:'admin',gross:17712.40,adjustment:-4000},
   {name:'Shawki',role:'admin',gross:13507.26,adjustment:0},
   {name:'Hamza',role:'coach',gross:4000,adjustment:0},
  ]
  const capped=rows.map(({name,role,gross,adjustment})=>{
   const cap=role==='head_coach'?100000:['admin','reception','super_admin'].includes(role)?(['Ammar','Shehab','Shawki'].includes(name)?40000:20000):Infinity
-  return {name,total:role==='head_coach'?Math.min(gross,cap)+adjustment:Math.min(gross+adjustment,cap)}
+  return {name,total:Math.min(gross,cap)+adjustment}
  })
  assert.equal(capped.find(x=>x.name==='Sharaf').total,80000)
- assert.equal(capped.find(x=>x.name==='Ammar').total,40000)
- assert.equal(capped.find(x=>x.name==='Shehab').total,17712.40)
+ assert.equal(capped.find(x=>x.name==='Ammar').total,37000)
+ assert.equal(capped.find(x=>x.name==='Shehab').total,13712.40)
  assert.equal(capped.find(x=>x.name==='Shawki').total,13507.26)
 })
