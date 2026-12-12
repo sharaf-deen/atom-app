@@ -128,6 +128,18 @@ export async function POST(req:Request){
         taskMinimumRates:[],
         ownerCoachingTotals,
       })
+      // Server-side backstop: reject old drafts or edited rows above the new caps.
+      // Do not cap by silently altering an approved amount; require recalculation.
+      if(monthStart>='2026-11-01') {
+        const overCap=(calculationsResult.data??[]).find((row:any)=>{
+          const role=String(row.staff_role_snapshot??'')
+          const cap=role==='head_coach'?100000:
+            ['admin','reception','super_admin'].includes(role)?20000:null
+          return cap!==null && Number(row.calculated_salary??0)>cap
+        })
+        if(overCap) return json(409,{ok:false,error:'PAYROLL_MONTHLY_CAP_EXCEEDED',
+          details:'Recalculate the draft using November 2026 monthly salary caps.'})
+      }
       const currentSnapshotHash=buildPayrollSnapshotHash(snapshot as any)
       const currentCalculationHash=buildPayrollCalculationsHash((calculationsResult.data??[]) as any[])
 
