@@ -117,5 +117,10 @@ jobs:
       - name: Notifications lightweight cleanup and deletion integrity
         run: node --test scripts/tests/notifications-lightweight-cleanup.contract.test.cjs
 
+      - name: Payroll monthly cap functional and regression tests
+        run: |
+          node --test scripts/tests/payroll-monthly-total-caps.test.cjs
+          node --test scripts/tests/payroll-monthly-caps-functional.test.cjs
+
       - name: Build
         run: npm run build
