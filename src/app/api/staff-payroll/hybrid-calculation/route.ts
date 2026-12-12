@@ -290,6 +290,26 @@ export async function POST(req: Request) {
       body?.residualPoolPercent ?? body?.variable_payroll_percent,
       DEFAULT_RESIDUAL_POOL_PERCENT
     )
+    // Values are selected by Super Admin on every new/recalculated month.
+    // Never use client-supplied names/roles to decide which accounts qualify.
+    const rawAdminCaps = body?.adminSalaryCaps
+    if (!rawAdminCaps || typeof rawAdminCaps !== 'object' ||
+        Array.isArray(rawAdminCaps) || Object.keys(rawAdminCaps).length > 100) {
+      return json(400, { ok: false, error: 'ADMIN_SALARY_CAPS_REQUIRED' })
+    }
+    const adminSalaryCaps: Record<string, number> = {}
+    for (const [id, value] of Object.entries(rawAdminCaps)) {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ||
+          value === '' || value === null || value === undefined) {
+        return json(400, { ok: false, error: 'INVALID_ADMIN_SALARY_CAP' })
+      }
+      const amount = Number(value)
+      if (!Number.isFinite(amount) || amount < 0 || amount > 100000000 ||
+          Math.round(amount * 100) !== amount * 100) {
+        return json(400, { ok: false, error: 'INVALID_ADMIN_SALARY_CAP' })
+      }
+      adminSalaryCaps[id] = amount
+    }
 
     if (!monthStart) return json(400, { ok: false, error: 'INVALID_MONTH' })
     if (monthStart < PAYROLL_BASELINE_MONTH) return json(400, { ok: false, error: 'BEFORE_RELIABLE_BASELINE' })
@@ -373,6 +393,16 @@ export async function POST(req: Request) {
     const compensationProfiles = compensationResult.data ?? []
     const staffProfiles = staffResult.data ?? []
     const payrollRoles = new Map<string, string>((payrollStaffRolesResult.data ?? []).map((p: any) => [String(p.staff_user_id), String(p.primary_role)]))
+    // The payroll roles, never the login roles, govern whose caps are required.
+    const expectedAdmins = new Set((payrollStaffRolesResult.data ?? [])
+      .filter((p: any) => ['admin', 'reception', 'super_admin'].includes(String(p.primary_role)))
+      .map((p: any) => String(p.staff_user_id))
+      .filter((id: string) => staffProfiles.some((p: any) => String(p.user_id) === id)))
+    if (expectedAdmins.size !== Object.keys(adminSalaryCaps).length ||
+      Object.keys(adminSalaryCaps).some((id) => !expectedAdmins.has(id))) {
+      return json(409, { ok: false, error: 'ADMIN_SALARY_CAPS_STAFF_MISMATCH',
+        details: 'Reload the page and enter each current admin cap before recalculation.' })
+    }
     const adjustments = adjustmentsResult.data ?? []
     const expenseBasisExclusions = basisExclusionsResult.data ?? []
 
@@ -685,9 +715,7 @@ export async function POST(req: Request) {
         ? row.staff_role_snapshot === 'head_coach'
           ? MONTHLY_HEAD_COACH_TOTAL_CAP
           : ['admin', 'reception', 'super_admin'].includes(String(row.staff_role_snapshot))
-            ? FORTY_K_ADMIN_STAFF_IDS.has(row.staff_user_id)
-              ? MONTHLY_NAMED_ADMIN_TOTAL_CAP
-              : MONTHLY_ADMIN_TOTAL_CAP
+            ? adminSalaryCaps[row.staff_user_id] ?? null
             : null
         : null
       if (monthlyCap !== null) {
@@ -780,6 +808,7 @@ export async function POST(req: Request) {
     const snapshotPayload = {
       month_start: monthStart,
       status: 'draft',
+      admin_salary_caps: adminSalaryCaps,
       eligible_revenue_scope: 'membership_only',
       rate_model: 'hybrid_payroll',
       bonus_pool_percent: residualPoolPercent,
@@ -890,6 +919,7 @@ export async function POST(req: Request) {
         head_coach_session_rate: headCoachRate,
         safety_reserve_percent: safetyReservePercent,
         residual_non_coaching_pool_percent: residualPoolPercent,
+        admin_salary_caps: adminSalaryCaps,
         coach_session_count: coachSessionCount,
         head_coach_session_count: headCoachSessionCount,
         guaranteed_coaching_payroll: guaranteedCoachingPayroll,
