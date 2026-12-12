@@ -14,7 +14,8 @@ const approval = read('src/app/api/staff-payroll/hybrid-approval/route.ts')
 test('Owner monthly totals are private, unique, and super-admin protected', () => {
   for (const token of ['PRIMARY KEY (month_start, staff_user_id)', 'REVOKE ALL ON SCHEMA',
     "public.is_super_admin(auth.uid())", 'native_conflict_blocked',
-    'owner_total_pending_native_integration', 'native_reconciled']) assert.ok(migration.includes(token), token)
+    'owner_total_pending_native_integration', 'native_reconciled',
+    'n.n_rows = n.approved_rows']) assert.ok(migration.includes(token), token)
   assert.ok(migration.includes('FROM PUBLIC, anon'))
   assert.ok(!migration.includes('INSERT INTO public.staff_monthly_task_logs'))
   assert.ok(!migration.includes('UPDATE public.staff_payroll_monthly_snapshots'))
@@ -25,7 +26,7 @@ test('Monthly coaching page is a read-only source comparison, not salary approva
   assert.ok(api.includes('ownerPreview: ownerPreview ?? []'))
   assert.ok(ui.includes('Owner-confirmed coaching totals'))
   assert.ok(ui.includes('native_approved_sessions'))
-  assert.ok(ui.includes('not yet included in payroll'))
+  assert.ok(ui.includes('Draft only — approval blocked'))
   assert.ok(ui.includes('Conflict — blocked'))
 })
 
