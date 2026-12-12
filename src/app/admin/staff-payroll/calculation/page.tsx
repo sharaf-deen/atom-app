@@ -117,6 +117,7 @@ export default async function StaffPayrollCalculationPage({
 
   const [
     staffResult,
+    payrollRolesResult,
     compensationResult,
     snapshotResult,
     approvalVersionsResult,
@@ -129,6 +130,10 @@ export default async function StaffPayrollCalculationPage({
       .order('first_name', { ascending: true })
       .order('last_name', { ascending: true }),
     admin
+      .from('staff_payroll_staff_profiles')
+      .select('staff_user_id,primary_role,employment_status')
+      .limit(10000),
+    admin
       .from('staff_compensation_rate_periods')
       .select('id,staff_user_id,effective_from,effective_until,fixed_monthly_base,weighted_hour_rate,bonus_eligible,updated_at,staff_compensation_task_rates(task_id)')
       .lte('effective_from', monthStart)
@@ -137,7 +142,7 @@ export default async function StaffPayrollCalculationPage({
     admin
       .from('staff_payroll_monthly_snapshots')
       .select(
-        'id,month_start,status,eligible_revenue_scope,rate_model,bonus_pool_percent,variable_payroll_percent,safety_reserve_percent,safety_reserve_amount,coach_session_rate,head_coach_session_rate,coach_session_count,head_coach_session_count,guaranteed_coaching_payroll,membership_revenue,membership_payment_count,paid_membership_refunds,paid_membership_refund_count,net_membership_revenue,eligible_operating_expenses,eligible_expense_count,excluded_payroll_expenses,excluded_payroll_expense_count,operating_result_before_payroll,guaranteed_payroll,fixed_base_payroll,minimum_task_payroll,available_result_after_guaranteed_payroll,performance_bonus_pool,dynamic_task_supplement_pool,variable_payroll_pool,variable_pool_weighted_hours,variable_weighted_hour_value,salary_before_adjustments_total,manual_bonus_total,manual_deduction_total,net_manual_adjustment_total,calculated_payroll_total,staff_count,missing_hours_task_count,unconfigured_staff_count,calculated_at,source_data_as_of,approval_version_no,approved_at,approved_by,last_reopened_at,last_reopened_by,last_reopen_reason,financial_source_hash,task_source_hash,compensation_source_hash,staff_source_hash,draft_snapshot_hash,draft_calculation_hash'
+        'id,month_start,status,admin_salary_caps,eligible_revenue_scope,rate_model,bonus_pool_percent,variable_payroll_percent,safety_reserve_percent,safety_reserve_amount,coach_session_rate,head_coach_session_rate,coach_session_count,head_coach_session_count,guaranteed_coaching_payroll,membership_revenue,membership_payment_count,paid_membership_refunds,paid_membership_refund_count,net_membership_revenue,eligible_operating_expenses,eligible_expense_count,excluded_payroll_expenses,excluded_payroll_expense_count,operating_result_before_payroll,guaranteed_payroll,fixed_base_payroll,minimum_task_payroll,available_result_after_guaranteed_payroll,performance_bonus_pool,dynamic_task_supplement_pool,variable_payroll_pool,variable_pool_weighted_hours,variable_weighted_hour_value,salary_before_adjustments_total,manual_bonus_total,manual_deduction_total,net_manual_adjustment_total,calculated_payroll_total,staff_count,missing_hours_task_count,unconfigured_staff_count,calculated_at,source_data_as_of,approval_version_no,approved_at,approved_by,last_reopened_at,last_reopened_by,last_reopen_reason,financial_source_hash,task_source_hash,compensation_source_hash,staff_source_hash,draft_snapshot_hash,draft_calculation_hash'
       )
       .eq('month_start', monthStart)
       .maybeSingle(),
@@ -159,6 +164,7 @@ export default async function StaffPayrollCalculationPage({
 
   const loadError =
     staffResult.error?.message ||
+    payrollRolesResult.error?.message ||
     compensationResult.error?.message ||
     snapshotResult.error?.message ||
     approvalVersionsResult.error?.message ||
@@ -226,6 +232,9 @@ export default async function StaffPayrollCalculationPage({
         status: String(snapshotResult.data.status ?? 'draft'),
         eligible_revenue_scope: String(snapshotResult.data.eligible_revenue_scope ?? 'membership_only'),
         rate_model: String(snapshotResult.data.rate_model ?? 'legacy_performance_bonus'),
+        admin_salary_caps: snapshotResult.data.admin_salary_caps &&
+          typeof snapshotResult.data.admin_salary_caps === 'object'
+          ? snapshotResult.data.admin_salary_caps as Record<string,number> : null,
         bonus_pool_percent: Number(snapshotResult.data.bonus_pool_percent ?? 0),
         variable_payroll_percent: Number(snapshotResult.data.variable_payroll_percent ?? snapshotResult.data.bonus_pool_percent ?? 0),
         safety_reserve_percent: Number(snapshotResult.data.safety_reserve_percent ?? 0),
@@ -364,6 +373,27 @@ export default async function StaffPayrollCalculationPage({
     reason: String(row.reason ?? ''),
   }))
 
+  const namedAdminDefaults: Record<string,number> = {
+    '47962c81-d283-4724-b409-3ecdc54fa506': 40000,
+    'd55001d9-b39a-447f-8c8f-f956c9d9149b': 40000,
+    'f7615fbb-d77a-4655-ab2a-0dd564ba1a0a': 40000,
+  }
+  const staffById = new Map((staffResult.data ?? []).map((p:any) => [String(p.user_id), p]))
+  const adminCapStaff = (payrollRolesResult.data ?? [])
+    .filter((p:any) => ['admin','reception','super_admin'].includes(String(p.primary_role)))
+    .map((p:any) => {
+      const staff: any = staffById.get(String(p.staff_user_id))
+      if (!staff) return null
+      const id = String(p.staff_user_id)
+      return {
+        id,
+        name: [staff.first_name,staff.last_name].filter(Boolean).join(' ').trim() || staff.email || id,
+        defaultCap: namedAdminDefaults[id] ?? 20000,
+      }
+    })
+    .filter((p:any): p is {id:string,name:string,defaultCap:number} => Boolean(p))
+    .sort((a:any,b:any) => a.name.localeCompare(b.name))
+
   const useLegacyApprovedView =
     snapshot?.status === 'approved' && snapshot?.rate_model !== 'hybrid_payroll'
 
@@ -458,6 +488,7 @@ export default async function StaffPayrollCalculationPage({
             monthStart={monthStart}
             snapshot={snapshot}
             calculations={calculations}
+            adminCapStaff={adminCapStaff}
             canWrite={canWrite}
           />
         )
