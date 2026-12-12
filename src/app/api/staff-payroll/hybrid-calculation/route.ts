@@ -682,12 +682,18 @@ export async function POST(req: Request) {
             : null
         : null
       if (monthlyCap !== null) {
-        const nonVariableNet = round2(row.guaranteed_compensation + row.net_manual_adjustment)
-        if (nonVariableNet > monthlyCap) {
+        // Head Coach's 100k is a total monthly entitlement INCLUDING any
+        // advance already received. Do not let a salary-advance deduction
+        // increase the variable entitlement (the balance due is 100k minus advance).
+        // Other admin/reception caps remain net-after-adjustments as before.
+        const nonVariableForCap = row.staff_role_snapshot === 'head_coach'
+          ? round2(row.guaranteed_compensation + row.manual_bonus)
+          : round2(row.guaranteed_compensation + row.net_manual_adjustment)
+        if (nonVariableForCap > monthlyCap) {
           return json(409, { ok: false, error: 'PAYROLL_GUARANTEE_EXCEEDS_CAP',
             details: row.staff_name_snapshot })
         }
-        const allowedVariable = round2(Math.max(0, monthlyCap - nonVariableNet))
+        const allowedVariable = round2(Math.max(0, monthlyCap - nonVariableForCap))
         if (row.non_coaching_variable_pay > allowedVariable) {
           const cappedCents = Math.round(allowedVariable * 100)
           const variableLines = row.task_rate_breakdown.filter((line) => !line.is_coaching && line.weighted_hours > 0)
