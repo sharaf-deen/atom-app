@@ -100,7 +100,7 @@ export async function POST(req:Request){
       const startISO=cairoDayBoundsUTC(monthStart).startISO
       const endISO=cairoDayBoundsUTC(nextMonth).startISO
 
-      const [paymentsResult,refundsResult,expensesResult,logsResult,compensationResult,staffResult,adjustmentsResult,calculationsResult,paymentVoidsResult]=await Promise.all([
+      const [paymentsResult,refundsResult,expensesResult,logsResult,compensationResult,staffResult,adjustmentsResult,calculationsResult,paymentVoidsResult,payrollStaffRolesResult]=await Promise.all([
         admin.from('subscription_payments').select('id,amount').gte('paid_at',startISO).lt('paid_at',endISO).limit(100000),
         admin.from('membership_refunds').select('id,amount').eq('status','paid').gte('paid_at',startISO).lt('paid_at',endISO).limit(100000),
         admin.from('expenses').select('id,date,category_key,amount').gte('date',monthStart).lt('date',nextMonth).limit(100000),
@@ -110,9 +110,10 @@ export async function POST(req:Request){
         admin.from('staff_payroll_monthly_adjustments').select('id,month_start,staff_user_id,adjustment_type,amount,reason,status,created_at,created_by_name_snapshot').eq('month_start',monthStart).eq('status','active').limit(10000),
         admin.from('staff_payroll_monthly_calculations').select('staff_user_id,staff_name_snapshot,staff_role_snapshot,compensation_configured,compensation_rate_period_id,compensation_effective_from,compensation_effective_until,fixed_monthly_base,weighted_hour_rate,bonus_eligible,active_task_count,missing_hours_task_count,actual_hours,weighted_hours,coaching_sessions,coaching_session_rate,coaching_guarantee,non_coaching_weighted_hours,non_coaching_variable_pay,task_compensation,minimum_task_compensation,dynamic_task_supplement,dynamic_weight_share_percent,guaranteed_compensation,bonus_weight_share_percent,performance_bonus,salary_before_adjustments,manual_bonus,manual_deduction,net_manual_adjustment,calculated_salary,adjustment_breakdown,task_rate_breakdown').eq('snapshot_id',snapshotId).limit(10000),
         admin.from('atom_payment_voids').select('payment_id').limit(100000),
+        admin.from('staff_payroll_staff_profiles').select('staff_user_id,primary_role,employment_status').limit(10000),
       ])
 
-      const sourceError=paymentsResult.error?.message||refundsResult.error?.message||expensesResult.error?.message||logsResult.error?.message||compensationResult.error?.message||staffResult.error?.message||adjustmentsResult.error?.message||calculationsResult.error?.message||paymentVoidsResult.error?.message||''
+      const sourceError=paymentsResult.error?.message||refundsResult.error?.message||expensesResult.error?.message||logsResult.error?.message||compensationResult.error?.message||staffResult.error?.message||adjustmentsResult.error?.message||calculationsResult.error?.message||paymentVoidsResult.error?.message||payrollStaffRolesResult.error?.message||''
       if(sourceError) return json(500,{ok:false,error:'APPROVAL_SOURCE_LOAD_FAILED',details:sourceError})
 
       const voidedPaymentIds=new Set((paymentVoidsResult.data??[]).map((row:any)=>String(row.payment_id)))
@@ -128,6 +129,21 @@ export async function POST(req:Request){
         taskMinimumRates:[],
         ownerCoachingTotals,
       })
+      // Server-side backstop: reject old drafts or edited rows above the new caps.
+      // Do not cap by silently altering an approved amount; require recalculation.
+      if(monthStart>='2026-11-01') {
+        const payrollRoles=new Map((payrollStaffRolesResult.data??[]).map((p:any)=>[String(p.staff_user_id),String(p.primary_role)]))
+        const overCap=(calculationsResult.data??[]).find((row:any)=>{
+          const role=payrollRoles.get(String(row.staff_user_id))??String(row.staff_role_snapshot??'')
+          // Recalculate if an employee's payroll role changed after the draft.
+          if(role!==String(row.staff_role_snapshot??'')) return true
+          const cap=role==='head_coach'?100000:
+            ['admin','reception','super_admin'].includes(role)?20000:null
+          return cap!==null && Number(row.calculated_salary??0)>cap
+        })
+        if(overCap) return json(409,{ok:false,error:'PAYROLL_MONTHLY_CAP_EXCEEDED',
+          details:'Recalculate the draft using November 2026 monthly salary caps.'})
+      }
       const currentSnapshotHash=buildPayrollSnapshotHash(snapshot as any)
       const currentCalculationHash=buildPayrollCalculationsHash((calculationsResult.data??[]) as any[])
 
