@@ -300,6 +300,16 @@ export async function POST(req: Request) {
       return json(409, { ok: false, error: 'PAYROLL_MONTH_LOCKED' })
     }
 
+    const { data: ownerCoachingPreview, error: ownerCoachingError } = await
+      (createSupabaseServerActionClient() as any).rpc('staff_payroll_owner_coaching_preview_v1', {
+        p_month_start: monthStart,
+      })
+    if (ownerCoachingError) return json(500, { ok: false, error: 'OWNER_COACHING_PREVIEW_FAILED' })
+    const ownerCoachingTotals: any[] = ownerCoachingPreview ?? []
+    if (ownerCoachingTotals.some(row => row.status === 'native_conflict_blocked')) {
+      return json(409, { ok: false, error: 'OWNER_COACHING_NATIVE_CONFLICT' })
+    }
+
     const nextMonth = nextMonthStart(monthStart)
     const startISO = cairoDayBoundsUTC(monthStart).startISO
     const endISO = cairoDayBoundsUTC(nextMonth).startISO
@@ -312,6 +322,7 @@ export async function POST(req: Request) {
       compensationResult,
       staffResult,
       adjustmentsResult,
+      paymentVoidsResult,
     ] = await Promise.all([
       admin.from('subscription_payments').select('id,amount').gte('paid_at', startISO).lt('paid_at', endISO).limit(100000),
       admin.from('membership_refunds').select('id,amount').eq('status', 'paid').gte('paid_at', startISO).lt('paid_at', endISO).limit(100000),
@@ -328,6 +339,7 @@ export async function POST(req: Request) {
       admin.from('staff_payroll_monthly_adjustments')
         .select('id,month_start,staff_user_id,adjustment_type,amount,reason,status,created_at,created_by_name_snapshot')
         .eq('month_start', monthStart).eq('status', 'active').limit(10000),
+      admin.from('atom_payment_voids').select('payment_id').limit(100000),
     ])
 
     const sourceError =
@@ -338,6 +350,7 @@ export async function POST(req: Request) {
       compensationResult.error?.message ||
       staffResult.error?.message ||
       adjustmentsResult.error?.message ||
+      paymentVoidsResult.error?.message ||
       ''
 
     if (sourceError) {
@@ -348,7 +361,8 @@ export async function POST(req: Request) {
       })
     }
 
-    const payments = paymentsResult.data ?? []
+    const voidedPaymentIds = new Set((paymentVoidsResult.data ?? []).map((r: any) => String(r.payment_id)))
+    const payments = (paymentsResult.data ?? []).filter((r: any) => !voidedPaymentIds.has(String(r.id)))
     const refunds = refundsResult.data ?? []
     const expenses = expensesResult.data ?? []
     const logs = logsResult.data ?? []
@@ -365,6 +379,7 @@ export async function POST(req: Request) {
       staffProfiles,
       adjustments,
       taskMinimumRates: [],
+      ownerCoachingTotals,
     })
 
     const membershipRevenue = round2(payments.reduce((sum, row) => sum + Number(row.amount ?? 0), 0))
@@ -477,8 +492,32 @@ export async function POST(req: Request) {
       })
     }
 
+    for (const owner of ownerCoachingTotals) {
+      const staffUserId = String(owner.staff_user_id ?? '')
+      const ownerSessions = Number(owner.owner_sessions)
+      if (!staffUserId || !Number.isInteger(ownerSessions) || ownerSessions < 0 || ownerSessions > 250
+        || !staffMap.has(staffUserId)) return json(409, { ok: false, error: 'INVALID_OWNER_COACHING_TOTAL' })
+      const stats = statsMap.get(staffUserId)
+      const nativeLogSessions = stats?.coachingSessions ?? 0
+      if (nativeLogSessions !== 0 && nativeLogSessions !== ownerSessions)
+        return json(409, { ok: false, error: 'OWNER_COACHING_TASK_CONFLICT' })
+      if (owner.status === 'native_reconciled' && nativeLogSessions !== ownerSessions)
+        return json(409, { ok: false, error: 'OWNER_COACHING_MISSING_NATIVE_LOGS' })
+      if (nativeLogSessions === 0 && owner.status === 'owner_total_pending_native_integration') {
+        const existing = stats ?? {
+          activeTaskCount: 0, missingHoursTaskCount: 0, actualHours: 0,
+          weightedHours: 0, coachingSessions: 0, nonCoachingWeightedHours: 0,
+          missingCoachingQuantity: 0, taskRateBreakdown: [],
+        }
+        // Draft guarantee only: no fictitious hours, attendance or programme tasks.
+        existing.coachingSessions = ownerSessions
+        statsMap.set(staffUserId, existing)
+      }
+    }
+
     const staffIds = new Set<string>()
     for (const id of statsMap.keys()) staffIds.add(id)
+    for (const owner of ownerCoachingTotals) staffIds.add(String(owner.staff_user_id))
     for (const row of compensationProfiles) {
       const id = String(row.staff_user_id ?? '')
       if (id && staffMap.has(id)) staffIds.add(id)
