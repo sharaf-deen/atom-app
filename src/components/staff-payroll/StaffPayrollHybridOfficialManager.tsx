@@ -19,6 +19,7 @@ type Snapshot = {
   head_coach_session_rate: number
   safety_reserve_percent: number
   variable_payroll_percent: number
+  admin_salary_caps?: Record<string,number> | null
 }
 
 type Calculation = {
@@ -27,7 +28,9 @@ type Calculation = {
   calculated_salary: number
 }
 
+type AdminCapStaff = { id: string; name: string; defaultCap: number }
 type Props = {
+  adminCapStaff: AdminCapStaff[]
   monthStart: string
   snapshot: Snapshot | null
   calculations: Calculation[]
@@ -59,6 +62,7 @@ export default function StaffPayrollHybridOfficialManager({
   monthStart,
   snapshot,
   calculations,
+  adminCapStaff,
   canWrite,
 }: Props) {
   const router = useRouter()
@@ -77,6 +81,18 @@ export default function StaffPayrollHybridOfficialManager({
   const [residualPoolPercent, setResidualPoolPercent] = React.useState(
     String(isHybrid ? snapshot?.variable_payroll_percent ?? 80 : 80)
   )
+
+  const [adminCaps, setAdminCaps] = React.useState<Record<string,string>>(() =>
+    Object.fromEntries(adminCapStaff.map((staff) => [
+      staff.id, String(snapshot?.admin_salary_caps?.[staff.id] ?? staff.defaultCap),
+    ]))
+  )
+  // Only reset when selecting another month or loading a different saved draft.
+  React.useEffect(() => {
+    setAdminCaps(Object.fromEntries(adminCapStaff.map((staff) => [
+      staff.id, String(snapshot?.admin_salary_caps?.[staff.id] ?? staff.defaultCap),
+    ])))
+  }, [monthStart, snapshot?.id, snapshot?.admin_salary_caps, adminCapStaff.map((s) => s.id).join(',')])
 
   const [pending, setPending] = React.useState(false)
   const [message, setMessage] = React.useState<string | null>(null)
@@ -125,6 +141,8 @@ export default function StaffPayrollHybridOfficialManager({
           headCoachRate,
           safetyReservePercent,
           residualPoolPercent,
+          adminSalaryCaps: Object.fromEntries(adminCapStaff.map((staff) =>
+            [staff.id, adminCaps[staff.id] ?? ''])),
         }),
       })
       const payload = await response.json().catch(() => null)
@@ -288,22 +306,44 @@ export default function StaffPayrollHybridOfficialManager({
               </label>
             </div>
 
-            <p className="mt-3 text-xs leading-5 text-amber-900">
-              From November 2026: total net monthly salary cap of 40,000 EGP each for
-              Ammar Jybril, Coach Shehab, and Mohamed Shawki (coaching included).
-              Other admin/reception staff remain capped at 20,000 EGP net.
-              Head Coach cap is 100,000 EGP INCLUDING any salary advance already received.
-              For example, a 20,000 EGP advance leaves at most 80,000 EGP payable to Head Coach.
-              Admin/reception caps remain net after manual adjustments.
-              Excess variable pool stays unallocated and is not redistributed.
-              Guaranteed pay exceeding a cap blocks calculation for review.
-              Previously approved payroll periods remain unchanged.
-            </p>
+            <div className="mt-5 rounded-2xl border border-violet-200 bg-white p-4">
+              <h3 className="text-sm font-bold text-violet-950">Individual admin monthly caps (EGP)</h3>
+              <p className="mt-1 text-xs text-gray-600">
+                Set the maximum TOTAL net monthly pay for each admin or reception member,
+                including coaching. These values apply only to {monthLabel(monthStart)} and
+                are saved with the official draft. Excess variable compensation is not redistributed.
+              </p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {adminCapStaff.map((staff) => (
+                  <label key={staff.id} className="text-xs font-medium">
+                    <span className="block">{staff.name} — maximum EGP</span>
+                    <input type="number" min="0" max="100000000" step="0.01"
+                      required value={adminCaps[staff.id] ?? ''}
+                      onChange={(event) => setAdminCaps((previous) => ({
+                        ...previous, [staff.id]: event.target.value,
+                      }))}
+                      disabled={!canWrite || pending}
+                      className="mt-1 w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-sm" />
+                  </label>
+                ))}
+              </div>
+              {adminCapStaff.length === 0 ? (
+                <p className="mt-2 text-sm text-rose-700">No eligible admin profiles found. Draft creation is unavailable.</p>
+              ) : null}
+              <p className="mt-3 text-xs text-amber-900">
+                Head Coach remains capped at 100,000 EGP total INCLUDING any advance
+                already received (20,000 EGP advance leaves a maximum 80,000 EGP to pay).
+                Coaching guarantees above a chosen cap block calculation for review.
+              </p>
+            </div>
             {canWrite ? (
               <button
                 type="button"
                 onClick={recalculate}
-                disabled={pending}
+                disabled={pending || adminCapStaff.length === 0 ||
+                  adminCapStaff.some((staff) => adminCaps[staff.id] === '' ||
+                    !Number.isFinite(Number(adminCaps[staff.id])) ||
+                    Number(adminCaps[staff.id]) < 0)}
                 className="mt-4 rounded-xl bg-black px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
               >
                 {pending
