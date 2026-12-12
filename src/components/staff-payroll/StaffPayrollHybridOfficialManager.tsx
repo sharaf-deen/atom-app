@@ -290,7 +290,9 @@ export default function StaffPayrollHybridOfficialManager({
 
             <p className="mt-3 text-xs leading-5 text-amber-900">
               From November 2026: total net monthly salary cap of 20,000 EGP per admin/reception staff
-              and 100,000 EGP for Head Coach, coaching included, after manual adjustments.
+              and 100,000 EGP for Head Coach INCLUDING any salary advance already received.
+              For example, a 20,000 EGP advance leaves at most 80,000 EGP payable to Head Coach.
+              Admin/reception 20,000 EGP caps remain net after manual adjustments.
               Excess variable pool stays unallocated and is not redistributed.
               Guaranteed pay exceeding a cap blocks calculation for review.
               Previously approved payroll periods remain unchanged.

@@ -31,15 +31,15 @@ function run(row,month='2026-11-01'){
   const error=applyCap(row,month,round2,json,20000,100000)
   return {row,error}
 }
-test('real block caps Sharaf net after 20k advance and preserves advance',()=>{
+test('real block includes Sharaf 20k advance inside total 100k entitlement',()=>{
  const row=salary({name:'Sharaf',role:'head_coach',guarantee:37450,variable:108644.64,deduction:20000})
  const {error}=run(row)
  assert.equal(error,undefined)
- assert.equal(row.calculated_salary,100000)
+ assert.equal(row.calculated_salary,80000)
  assert.equal(row.manual_deduction,20000)
- assert.equal(row.non_coaching_variable_pay,82550)
- assert.equal(row.salary_before_adjustments,120000)
- assert.equal(round2(row.task_rate_breakdown.reduce((sum,line)=>sum+line.amount,0)),82550)
+ assert.equal(row.non_coaching_variable_pay,62550)
+ assert.equal(row.salary_before_adjustments,100000)
+ assert.equal(round2(row.task_rate_breakdown.reduce((sum,line)=>sum+line.amount,0)),62550)
 })
 test('real block caps Ammar net 20k including coaching and reallocates only among his tasks',()=>{
  const row=salary({name:'Ammar',role:'reception',guarantee:7200,variable:33660.44})
@@ -90,9 +90,22 @@ test('excess variable remains unallocated; does not increase head coach',()=>{
  const before=rows.reduce((sum,row)=>sum+row.non_coaching_variable_pay,0)
  rows.forEach(row=>run(row))
  const after=rows.reduce((sum,row)=>sum+row.non_coaching_variable_pay,0)
- assert.equal(round2(before-after),46955.08)
- assert.equal(sharaf.calculated_salary,100000)
+ assert.equal(round2(before-after),66955.08)
+ assert.equal(sharaf.calculated_salary,80000)
  assert.equal(ammar.calculated_salary,20000)
  assert.equal(shehab.calculated_salary,17712.40)
  assert.equal(shawki.calculated_salary,13507.26)
+})
+
+test('Head Coach bonus counts toward cap, advance never expands entitlement',()=>{
+ const row=salary({name:'Sharaf',role:'head_coach',guarantee:37450,variable:108644.64,deduction:20000,bonus:1000})
+ run(row)
+ assert.equal(row.salary_before_adjustments,99000)
+ assert.equal(row.calculated_salary,80000)
+ assert.equal(row.non_coaching_variable_pay,61550)
+})
+test('Head Coach guarantee + manual bonus above 100k must fail closed even with big advance',()=>{
+ const row=salary({name:'Sharaf',role:'head_coach',guarantee:99000,variable:1000,deduction:20000,bonus:2000})
+ const {error}=run(row)
+ assert.deepEqual(error,{status:409,ok:false,error:'PAYROLL_GUARANTEE_EXCEEDS_CAP',details:'Sharaf'})
 })
