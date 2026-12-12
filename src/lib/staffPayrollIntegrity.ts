@@ -24,6 +24,7 @@ export function buildPayrollSourceHashes(input: {
   staffProfiles: any[]
   adjustments?: any[]
   taskMinimumRates?: any[]
+  ownerCoachingTotals?: any[]
 }) {
   const payments = sortByKey(input.payments, (row) => String(row.id ?? '')).map((row) => ({
     id: String(row.id ?? ''),
@@ -119,9 +120,17 @@ export function buildPayrollSourceHashes(input: {
     updated_at: row.updated_at == null ? null : String(row.updated_at),
   }))
 
+  const ownerCoachingTotals = sortByKey(input.ownerCoachingTotals ?? [],
+    row => String(row.staff_user_id ?? '')).map(row => ({
+    staff_user_id: String(row.staff_user_id ?? ''),
+    owner_sessions: normalizeNumber(row.owner_sessions),
+    native_approved_sessions: normalizeNumber(row.native_approved_sessions),
+    native_submitted_sessions: normalizeNumber(row.native_submitted_sessions),
+    status: String(row.status ?? ''),
+  }))
   return {
     financial_source_hash: stableHash({ payments, refunds, expenses }),
-    task_source_hash: stableHash(logs),
+    task_source_hash: ownerCoachingTotals.length ? stableHash({ logs, ownerCoachingTotals }) : stableHash(logs),
     compensation_source_hash: stableHash({ compensation, adjustments, task_minimum_rates: taskMinimumRates }),
     staff_source_hash: stableHash(staff),
   }

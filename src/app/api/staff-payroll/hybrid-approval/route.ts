@@ -87,11 +87,20 @@ export async function POST(req:Request){
       if(Object.values(stored).some(v=>!v)) return json(409,{ok:false,error:'RECALC_REQUIRED',details:'Recalculate the hybrid draft before approval.'})
 
       const monthStart=String(snapshot.month_start)
+      const {data:ownerCoachingPreview,error:ownerCoachingError}=await
+        (createSupabaseServerActionClient() as any).rpc('staff_payroll_owner_coaching_preview_v1',{
+          p_month_start:monthStart,
+        })
+      if(ownerCoachingError) return json(500,{ok:false,error:'OWNER_COACHING_PREVIEW_FAILED'})
+      const ownerCoachingTotals:any[]=ownerCoachingPreview??[]
+      if(ownerCoachingTotals.some(row=>row.status!=='native_reconciled')) {
+        return json(409,{ok:false,error:'OWNER_COACHING_REVIEW_PENDING',details:'Reconcile owner totals with native approved coaching records.'})
+      }
       const nextMonth=nextMonthStart(monthStart)
       const startISO=cairoDayBoundsUTC(monthStart).startISO
       const endISO=cairoDayBoundsUTC(nextMonth).startISO
 
-      const [paymentsResult,refundsResult,expensesResult,logsResult,compensationResult,staffResult,adjustmentsResult,calculationsResult]=await Promise.all([
+      const [paymentsResult,refundsResult,expensesResult,logsResult,compensationResult,staffResult,adjustmentsResult,calculationsResult,paymentVoidsResult]=await Promise.all([
         admin.from('subscription_payments').select('id,amount').gte('paid_at',startISO).lt('paid_at',endISO).limit(100000),
         admin.from('membership_refunds').select('id,amount').eq('status','paid').gte('paid_at',startISO).lt('paid_at',endISO).limit(100000),
         admin.from('expenses').select('id,date,category_key,amount').gte('date',monthStart).lt('date',nextMonth).limit(100000),
@@ -100,13 +109,16 @@ export async function POST(req:Request){
         admin.from('profiles').select('user_id,email,first_name,last_name,role').in('role',[...STAFF_ROLES]).limit(10000),
         admin.from('staff_payroll_monthly_adjustments').select('id,month_start,staff_user_id,adjustment_type,amount,reason,status,created_at,created_by_name_snapshot').eq('month_start',monthStart).eq('status','active').limit(10000),
         admin.from('staff_payroll_monthly_calculations').select('staff_user_id,staff_name_snapshot,staff_role_snapshot,compensation_configured,compensation_rate_period_id,compensation_effective_from,compensation_effective_until,fixed_monthly_base,weighted_hour_rate,bonus_eligible,active_task_count,missing_hours_task_count,actual_hours,weighted_hours,coaching_sessions,coaching_session_rate,coaching_guarantee,non_coaching_weighted_hours,non_coaching_variable_pay,task_compensation,minimum_task_compensation,dynamic_task_supplement,dynamic_weight_share_percent,guaranteed_compensation,bonus_weight_share_percent,performance_bonus,salary_before_adjustments,manual_bonus,manual_deduction,net_manual_adjustment,calculated_salary,adjustment_breakdown,task_rate_breakdown').eq('snapshot_id',snapshotId).limit(10000),
+        admin.from('atom_payment_voids').select('payment_id').limit(100000),
       ])
 
-      const sourceError=paymentsResult.error?.message||refundsResult.error?.message||expensesResult.error?.message||logsResult.error?.message||compensationResult.error?.message||staffResult.error?.message||adjustmentsResult.error?.message||calculationsResult.error?.message||''
+      const sourceError=paymentsResult.error?.message||refundsResult.error?.message||expensesResult.error?.message||logsResult.error?.message||compensationResult.error?.message||staffResult.error?.message||adjustmentsResult.error?.message||calculationsResult.error?.message||paymentVoidsResult.error?.message||''
       if(sourceError) return json(500,{ok:false,error:'APPROVAL_SOURCE_LOAD_FAILED',details:sourceError})
 
+      const voidedPaymentIds=new Set((paymentVoidsResult.data??[]).map((row:any)=>String(row.payment_id)))
+      const effectivePayments=(paymentsResult.data??[]).filter((row:any)=>!voidedPaymentIds.has(String(row.id)))
       const currentHashes=buildPayrollSourceHashes({
-        payments:(paymentsResult.data??[]) as any[],
+        payments:effectivePayments as any[],
         refunds:(refundsResult.data??[]) as any[],
         expenses:(expensesResult.data??[]) as any[],
         logs:(logsResult.data??[]) as any[],
@@ -114,6 +126,7 @@ export async function POST(req:Request){
         staffProfiles:(staffResult.data??[]) as any[],
         adjustments:(adjustmentsResult.data??[]) as any[],
         taskMinimumRates:[],
+        ownerCoachingTotals,
       })
       const currentSnapshotHash=buildPayrollSnapshotHash(snapshot as any)
       const currentCalculationHash=buildPayrollCalculationsHash((calculationsResult.data??[]) as any[])

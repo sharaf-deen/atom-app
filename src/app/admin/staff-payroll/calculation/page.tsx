@@ -369,6 +369,9 @@ export default async function StaffPayrollCalculationPage({
 
   return (
     <main className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
+      <a href="/admin/staff-payroll/owner-coaching?month=2026-11" className="block rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm font-semibold text-blue-900 underline">
+        Check owner-confirmed monthly coaching totals (Staging)
+      </a>
       <section className="rounded-3xl border border-black/10 bg-gradient-to-br from-white to-black/[0.02] p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="max-w-3xl">

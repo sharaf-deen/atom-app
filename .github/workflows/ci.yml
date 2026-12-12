@@ -38,6 +38,9 @@ jobs:
       - name: Tests
         run: npm test --if-present
 
+      - name: Payroll owner monthly coaching Staging contract
+        run: node --test scripts/tests/payroll-1455-targeted-staging.test.cjs
+
       - name: Build
         run: npm run build
 
