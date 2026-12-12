@@ -126,8 +126,15 @@ export async function POST(req:Request){
         const invalidRow = (calculationsResult.data ?? []).find((row:any) => {
           const role = payrollRoles.get(String(row.staff_user_id)) ?? String(row.staff_role_snapshot ?? '')
           if (role !== String(row.staff_role_snapshot ?? '')) return true
+          const fortyKStaffIds = new Set([
+            '47962c81-d283-4724-b409-3ecdc54fa506', // Ammar Jybril
+            'd55001d9-b39a-447f-8c8f-f956c9d9149b', // Coach Shehab
+            'f7615fbb-d77a-4655-ab2a-0dd564ba1a0a', // Mohamed Shawki
+          ])
           const cap = role === 'head_coach' ? 100000 :
-            ['admin','reception','super_admin'].includes(role) ? 20000 : null
+            ['admin','reception','super_admin'].includes(role)
+              ? fortyKStaffIds.has(String(row.staff_user_id)) ? 40000 : 20000
+              : null
           if (role === 'head_coach') {
             // An advance is part of the 100k entitlement even though it
             // reduces cash still payable. Reject old net-capped drafts.

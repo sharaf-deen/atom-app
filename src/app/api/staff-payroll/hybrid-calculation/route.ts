@@ -40,6 +40,13 @@ const DEFAULT_SAFETY_RESERVE_PERCENT = 0
 const DEFAULT_RESIDUAL_POOL_PERCENT = 80
 // Effective November 2026. Limits apply to TOTAL net monthly pay, including coaching.
 const MONTHLY_ADMIN_TOTAL_CAP = 20000
+const MONTHLY_NAMED_ADMIN_TOTAL_CAP = 40000
+// Stable Production staff_user_id identifiers, not display names or login roles.
+const FORTY_K_ADMIN_STAFF_IDS = new Set([
+  '47962c81-d283-4724-b409-3ecdc54fa506', // Ammar Jybril
+  'd55001d9-b39a-447f-8c8f-f956c9d9149b', // Coach Shehab
+  'f7615fbb-d77a-4655-ab2a-0dd564ba1a0a', // Mohamed Shawki
+])
 const MONTHLY_HEAD_COACH_TOTAL_CAP = 100000
 
 function json(status: number, body: any) {
@@ -678,7 +685,9 @@ export async function POST(req: Request) {
         ? row.staff_role_snapshot === 'head_coach'
           ? MONTHLY_HEAD_COACH_TOTAL_CAP
           : ['admin', 'reception', 'super_admin'].includes(String(row.staff_role_snapshot))
-            ? MONTHLY_ADMIN_TOTAL_CAP
+            ? FORTY_K_ADMIN_STAFF_IDS.has(row.staff_user_id)
+              ? MONTHLY_NAMED_ADMIN_TOTAL_CAP
+              : MONTHLY_ADMIN_TOTAL_CAP
             : null
         : null
       if (monthlyCap !== null) {

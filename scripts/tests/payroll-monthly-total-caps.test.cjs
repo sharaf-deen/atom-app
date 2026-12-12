@@ -9,6 +9,8 @@ const ui=read('src/components/staff-payroll/StaffPayrollHybridOfficialManager.ts
 test('Monthly total caps are effective November 2026 only and include post-adjustment salary',()=>{
  assert.match(calc,/monthStart >= '2026-11-01'/)
  assert.match(calc,/MONTHLY_ADMIN_TOTAL_CAP = 20000/)
+ assert.match(calc,/MONTHLY_NAMED_ADMIN_TOTAL_CAP = 40000/)
+ assert.match(calc,/FORTY_K_ADMIN_STAFF_IDS\.has\(row\.staff_user_id\)/)
  assert.match(calc,/MONTHLY_HEAD_COACH_TOTAL_CAP = 100000/)
  assert.match(calc,/row\.guaranteed_compensation \+ row\.manual_bonus/)
  assert.match(calc,/row\.salary_before_adjustments \+ row\.net_manual_adjustment/)
@@ -30,10 +32,12 @@ test('Capped variable is reported as effective allocation, with no silent redist
 })
 test('Approval refuses older uncapped drafts, and UI discloses policy',()=>{
  assert.match(approve,/PAYROLL_MONTHLY_CAP_EXCEEDED/)
+ assert.match(approve,/fortyKStaffIds\.has\(String\(row\.staff_user_id\)\)/)
  assert.match(approve,/monthStart\s*>=\s*'2026-11-01'/)
  assert.match(approve,/Number\(row\.salary_before_adjustments\s*\?\?\s*0\)/)
- assert.match(ui,/total net monthly salary cap of 20,000 EGP/)
- assert.match(ui,/100,000 EGP for Head Coach/)
+ assert.match(ui,/total net monthly salary cap of 40,000 EGP each/)
+ assert.match(ui,/Other admin\/reception staff remain capped at 20,000 EGP/)
+ assert.match(ui,/Head Coach cap is 100,000 EGP/)
 })
 test('Historical November scenario caps staff without reallocating excess to head coach',()=>{
  const rows=[
@@ -44,11 +48,11 @@ test('Historical November scenario caps staff without reallocating excess to hea
   {name:'Hamza',role:'coach',gross:4000,adjustment:0},
  ]
  const capped=rows.map(({name,role,gross,adjustment})=>{
-  const cap=role==='head_coach'?100000:['admin','reception','super_admin'].includes(role)?20000:Infinity
+  const cap=role==='head_coach'?100000:['admin','reception','super_admin'].includes(role)?(['Ammar','Shehab','Shawki'].includes(name)?40000:20000):Infinity
   return {name,total:role==='head_coach'?Math.min(gross,cap)+adjustment:Math.min(gross+adjustment,cap)}
  })
  assert.equal(capped.find(x=>x.name==='Sharaf').total,80000)
- assert.equal(capped.find(x=>x.name==='Ammar').total,20000)
+ assert.equal(capped.find(x=>x.name==='Ammar').total,40000)
  assert.equal(capped.find(x=>x.name==='Shehab').total,17712.40)
  assert.equal(capped.find(x=>x.name==='Shawki').total,13507.26)
 })

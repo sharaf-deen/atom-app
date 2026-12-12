@@ -11,12 +11,23 @@ const capBody = source.slice(begin, end)
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100
 // Run the actual TypeScript-compatible calculation block in isolation. No copied implementation.
 const applyCap = new Function('row', 'monthStart', 'round2', 'json',
-  'MONTHLY_ADMIN_TOTAL_CAP', 'MONTHLY_HEAD_COACH_TOTAL_CAP', capBody)
+  'MONTHLY_ADMIN_TOTAL_CAP', 'MONTHLY_HEAD_COACH_TOTAL_CAP',
+  'MONTHLY_NAMED_ADMIN_TOTAL_CAP', 'FORTY_K_ADMIN_STAFF_IDS', capBody)
 const json = (status, payload) => ({ status, ...payload })
+const fortyKIds = new Set([
+  '47962c81-d283-4724-b409-3ecdc54fa506',
+  'd55001d9-b39a-447f-8c8f-f956c9d9149b',
+  'f7615fbb-d77a-4655-ab2a-0dd564ba1a0a',
+])
+const staffIds = {
+  Ammar: '47962c81-d283-4724-b409-3ecdc54fa506',
+  Shehab: 'd55001d9-b39a-447f-8c8f-f956c9d9149b',
+  Shawki: 'f7615fbb-d77a-4655-ab2a-0dd564ba1a0a',
+}
 function salary({name, role, guarantee, variable, deduction=0, bonus=0, weights=[1, 2]}){
   const netAdjustment=bonus-deduction
   return {
-    staff_name_snapshot:name,staff_role_snapshot:role,guaranteed_compensation:guarantee,
+    staff_name_snapshot:name,staff_user_id:staffIds[name]??'unlisted-staff',staff_role_snapshot:role,guaranteed_compensation:guarantee,
     non_coaching_variable_pay:variable, task_compensation:variable,dynamic_task_supplement:variable,
     net_manual_adjustment:netAdjustment, manual_bonus:bonus,manual_deduction:deduction,
     salary_before_adjustments:round2(guarantee+variable),
@@ -28,7 +39,7 @@ function salary({name, role, guarantee, variable, deduction=0, bonus=0, weights=
   }
 }
 function run(row,month='2026-11-01'){
-  const error=applyCap(row,month,round2,json,20000,100000)
+  const error=applyCap(row,month,round2,json,20000,100000,40000,fortyKIds)
   return {row,error}
 }
 test('real block includes Sharaf 20k advance inside total 100k entitlement',()=>{
@@ -41,17 +52,17 @@ test('real block includes Sharaf 20k advance inside total 100k entitlement',()=>
  assert.equal(row.salary_before_adjustments,100000)
  assert.equal(round2(row.task_rate_breakdown.reduce((sum,line)=>sum+line.amount,0)),62550)
 })
-test('real block caps Ammar net 20k including coaching and reallocates only among his tasks',()=>{
+test('real block caps Ammar net 40k including coaching and reallocates only among his tasks',()=>{
  const row=salary({name:'Ammar',role:'reception',guarantee:7200,variable:33660.44})
  run(row)
- assert.equal(row.calculated_salary,20000)
- assert.equal(row.non_coaching_variable_pay,12800)
- assert.equal(round2(row.task_rate_breakdown.reduce((sum,line)=>sum+line.dynamic_supplement,0)),12800)
+ assert.equal(row.calculated_salary,40000)
+ assert.equal(row.non_coaching_variable_pay,32800)
+ assert.equal(round2(row.task_rate_breakdown.reduce((sum,line)=>sum+line.dynamic_supplement,0)),32800)
 })
-test('payroll admin classification caps a coach-login staff member',()=>{
+test('payroll admin classification caps Shehab coach-login at 40k',()=>{
  const row=salary({name:'Shehab',role:'admin',guarantee:8400,variable:50000})
  run(row)
- assert.equal(row.calculated_salary,20000)
+ assert.equal(row.calculated_salary,40000)
 })
 test('Shawki under threshold unchanged and nonadmin coach unaffected',()=>{
  const shawki=salary({name:'Shawki',role:'admin',guarantee:1600,variable:11907.26})
@@ -90,9 +101,9 @@ test('excess variable remains unallocated; does not increase head coach',()=>{
  const before=rows.reduce((sum,row)=>sum+row.non_coaching_variable_pay,0)
  rows.forEach(row=>run(row))
  const after=rows.reduce((sum,row)=>sum+row.non_coaching_variable_pay,0)
- assert.equal(round2(before-after),66955.08)
+ assert.equal(round2(before-after),46955.08)
  assert.equal(sharaf.calculated_salary,80000)
- assert.equal(ammar.calculated_salary,20000)
+ assert.equal(ammar.calculated_salary,40000)
  assert.equal(shehab.calculated_salary,17712.40)
  assert.equal(shawki.calculated_salary,13507.26)
 })
@@ -108,4 +119,16 @@ test('Head Coach guarantee + manual bonus above 100k must fail closed even with 
  const row=salary({name:'Sharaf',role:'head_coach',guarantee:99000,variable:1000,deduction:20000,bonus:2000})
  const {error}=run(row)
  assert.deepEqual(error,{status:409,ok:false,error:'PAYROLL_GUARANTEE_EXCEEDS_CAP',details:'Sharaf'})
+})
+
+test('Shawki is capped at 40k when his variable pay rises',()=>{
+ const row=salary({name:'Shawki',role:'admin',guarantee:1600,variable:51000})
+ run(row)
+ assert.equal(row.calculated_salary,40000)
+ assert.equal(row.non_coaching_variable_pay,38400)
+})
+test('unlisted admin remains capped at 20k, not 40k',()=>{
+ const row=salary({name:'Other Admin',role:'admin',guarantee:5000,variable:45000})
+ run(row)
+ assert.equal(row.calculated_salary,20000)
 })
