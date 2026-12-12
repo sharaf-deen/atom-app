@@ -44,6 +44,9 @@ jobs:
       - name: Payroll November 2026 net total caps
         run: node --test scripts/tests/payroll-monthly-total-caps.test.cjs
 
+      - name: Payroll real salary-cap functional scenarios
+        run: node --test scripts/tests/payroll-monthly-caps-functional.test.cjs
+
       - name: Build
         run: npm run build
 
