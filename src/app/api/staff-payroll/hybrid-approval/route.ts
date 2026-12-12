@@ -128,6 +128,12 @@ export async function POST(req:Request){
           if (role !== String(row.staff_role_snapshot ?? '')) return true
           const cap = role === 'head_coach' ? 100000 :
             ['admin','reception','super_admin'].includes(role) ? 20000 : null
+          if (role === 'head_coach') {
+            // An advance is part of the 100k entitlement even though it
+            // reduces cash still payable. Reject old net-capped drafts.
+            return Number(row.salary_before_adjustments ?? 0) +
+              Number(row.manual_bonus ?? 0) > 100000
+          }
           return cap !== null && Number(row.calculated_salary ?? 0) > cap
         })
         if (invalidRow) return json(409, {
