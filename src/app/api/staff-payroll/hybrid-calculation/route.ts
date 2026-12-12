@@ -709,6 +709,10 @@ export async function POST(req: Request) {
           const cappedCents = Math.round(allowedVariable * 100)
           const variableLines = row.task_rate_breakdown.filter((line) => !line.is_coaching && line.weighted_hours > 0)
           const lineWeight = variableLines.reduce((sum, line) => sum + line.weighted_hours, 0)
+          if (cappedCents > 0 && lineWeight <= 0) {
+            return json(409, { ok: false, error: 'PAYROLL_CAP_TASK_BREAKDOWN_MISSING',
+              details: row.staff_name_snapshot })
+          }
           let remainingCents = cappedCents
           for (let i = 0; i < variableLines.length; i += 1) {
             const line = variableLines[i]
