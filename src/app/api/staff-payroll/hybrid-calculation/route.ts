@@ -338,6 +338,9 @@ export async function POST(req: Request) {
       })
     if (ownerCoachingError) return json(500, { ok: false, error: 'OWNER_COACHING_PREVIEW_FAILED' })
     const ownerCoachingTotals: any[] = ownerCoachingPreview ?? []
+    if (monthStart === '2026-11-01' && (ownerCoachingTotals.length !== 8 || ownerCoachingTotals.reduce((sum,row)=>sum+Number(row.owner_sessions),0) !== 173)) {
+      return json(409,{ok:false,error:'OWNER_COACHING_NOVEMBER_SOURCE_INCOMPLETE'})
+    }
     if (ownerCoachingTotals.some(row => !['native_reconciled','owner_total_pending_native_integration'].includes(row.status))) {
       return json(409, { ok: false, error: 'OWNER_COACHING_NATIVE_CONFLICT' })
     }
