@@ -51,7 +51,7 @@ test('Historical November scenario caps staff without reallocating excess to hea
  ]
  const capped=rows.map(({name,role,gross,adjustment})=>{
   const cap=role==='head_coach'?100000:['admin','reception','super_admin'].includes(role)?(['Ammar','Shehab','Shawki'].includes(name)?40000:20000):Infinity
-  return {name,total:Math.min(gross,cap)+adjustment}
+  return {name,total:Math.round((Math.min(gross,cap)+adjustment)*100)/100}
  })
  assert.equal(capped.find(x=>x.name==='Sharaf').total,80000)
  assert.equal(capped.find(x=>x.name==='Ammar').total,37000)
