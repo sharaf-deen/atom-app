@@ -330,6 +330,21 @@ export async function POST(req: Request) {
       return json(409, { ok: false, error: 'PAYROLL_MONTH_LOCKED' })
     }
 
+    // Owner monthly coaching counts are a November owner-confirmed alternative to programme task logs.
+    // Never invent programme/hour allocations or add duplicate sessions.
+    const { data: ownerCoachingPreview, error: ownerCoachingError } = await
+      (createSupabaseServerActionClient() as any).rpc('staff_payroll_owner_coaching_preview_v1', {
+        p_month_start: monthStart,
+      })
+    if (ownerCoachingError) return json(500, { ok: false, error: 'OWNER_COACHING_PREVIEW_FAILED' })
+    const ownerCoachingTotals: any[] = ownerCoachingPreview ?? []
+    if (monthStart === '2026-11-01' && (ownerCoachingTotals.length !== 8 || ownerCoachingTotals.reduce((sum,row)=>sum+Number(row.owner_sessions),0) !== 173)) {
+      return json(409,{ok:false,error:'OWNER_COACHING_NOVEMBER_SOURCE_INCOMPLETE'})
+    }
+    if (ownerCoachingTotals.some(row => !['native_reconciled','owner_total_pending_native_integration'].includes(row.status))) {
+      return json(409, { ok: false, error: 'OWNER_COACHING_NATIVE_CONFLICT' })
+    }
+
     const nextMonth = nextMonthStart(monthStart)
     const startISO = cairoDayBoundsUTC(monthStart).startISO
     const endISO = cairoDayBoundsUTC(nextMonth).startISO
@@ -416,6 +431,7 @@ export async function POST(req: Request) {
       adjustments,
       taskMinimumRates: [],
       expenseBasisExclusions,
+      ownerCoachingTotals,
     })
 
     const membershipRevenue = round2(payments.reduce((sum, row) => sum + Number(row.amount ?? 0), 0))
@@ -544,7 +560,35 @@ export async function POST(req: Request) {
       })
     }
 
+    for (const owner of ownerCoachingTotals) {
+      const staffUserId = String(owner.staff_user_id ?? '')
+      const ownerSessions = Number(owner.owner_sessions)
+      if (!staffUserId || !Number.isInteger(ownerSessions) || ownerSessions < 0 || ownerSessions > 250
+        || !staffMap.has(staffUserId)) {
+        return json(409, { ok: false, error: 'INVALID_OWNER_COACHING_TOTAL' })
+      }
+      const stats = statsMap.get(staffUserId)
+      const nativeLogSessions = stats?.coachingSessions ?? 0
+      if (nativeLogSessions !== 0 && nativeLogSessions !== ownerSessions) {
+        return json(409, { ok: false, error: 'OWNER_COACHING_TASK_CONFLICT', staffUserId })
+      }
+      if (owner.status === 'native_reconciled' && nativeLogSessions !== ownerSessions) {
+        return json(409, { ok: false, error: 'OWNER_COACHING_MISSING_NATIVE_LOGS', staffUserId })
+      }
+      if (nativeLogSessions === 0 && owner.status === 'owner_total_pending_native_integration') {
+        const existing = stats ?? {
+          activeTaskCount: 0, missingHoursTaskCount: 0, actualHours: 0,
+          weightedHours: 0, coachingSessions: 0, nonCoachingWeightedHours: 0,
+          missingCoachingQuantity: 0, taskRateBreakdown: [],
+        }
+        // Session-count guarantee only: no fictitious hours or coaching task rows.
+        existing.coachingSessions = ownerSessions
+        statsMap.set(staffUserId, existing)
+      }
+    }
+
     const staffIds = new Set<string>()
+    for (const owner of ownerCoachingTotals) staffIds.add(String(owner.staff_user_id))
     for (const id of statsMap.keys()) staffIds.add(id)
     for (const row of compensationProfiles) {
       const id = String(row.staff_user_id ?? '')
