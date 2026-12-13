@@ -87,6 +87,14 @@ export async function POST(req:Request){
       if(Object.values(stored).some(v=>!v)) return json(409,{ok:false,error:'RECALC_REQUIRED',details:'Recalculate the hybrid draft before approval.'})
 
       const monthStart=String(snapshot.month_start)
+      const {data:ownerCoachingPreview,error:ownerCoachingError}=await
+        (createSupabaseServerActionClient() as any).rpc('staff_payroll_owner_coaching_preview_v1',{p_month_start:monthStart})
+      if(ownerCoachingError) return json(500,{ok:false,error:'OWNER_COACHING_PREVIEW_FAILED'})
+      const ownerCoachingTotals:any[]=ownerCoachingPreview??[]
+      if(ownerCoachingTotals.some(row=>row.status!=='native_reconciled' &&
+        !(monthStart==='2026-11-01' && row.status==='owner_total_pending_native_integration'))) {
+        return json(409,{ok:false,error:'OWNER_COACHING_REVIEW_PENDING'})
+      }
       const nextMonth=nextMonthStart(monthStart)
       const startISO=cairoDayBoundsUTC(monthStart).startISO
       const endISO=cairoDayBoundsUTC(nextMonth).startISO
@@ -107,6 +115,11 @@ export async function POST(req:Request){
       const sourceError=paymentsResult.error?.message||refundsResult.error?.message||expensesResult.error?.message||logsResult.error?.message||compensationResult.error?.message||staffResult.error?.message||adjustmentsResult.error?.message||basisExclusionsResult.error?.message||calculationsResult.error?.message||payrollStaffRolesResult.error?.message||''
       if(sourceError) return json(500,{ok:false,error:'APPROVAL_SOURCE_LOAD_FAILED',details:sourceError})
 
+      for(const owner of ownerCoachingTotals){
+        const row=(calculationsResult.data??[]).find((r:any)=>String(r.staff_user_id)===String(owner.staff_user_id))
+        if(!row || Number(row.coaching_sessions)!==Number(owner.effective_sessions))
+          return json(409,{ok:false,error:'OWNER_COACHING_RECALC_REQUIRED'})
+      }
       const currentHashes=buildPayrollSourceHashes({
         payments:(paymentsResult.data??[]) as any[],
         refunds:(refundsResult.data??[]) as any[],
@@ -117,6 +130,7 @@ export async function POST(req:Request){
         adjustments:(adjustmentsResult.data??[]) as any[],
         taskMinimumRates:[],
         expenseBasisExclusions:(basisExclusionsResult.data??[]) as any[],
+        ownerCoachingTotals,
       })
       // Recheck effective monthly salary caps on approval, including older drafts.
       // Payroll roles are authoritative; refuse stale role snapshots.
