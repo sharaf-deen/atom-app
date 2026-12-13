@@ -59,7 +59,7 @@ test('real block includes Sharaf 20k advance inside total 100k entitlement',()=>
  assert.equal(row.salary_before_adjustments,100000)
  assert.equal(round2(row.task_rate_breakdown.reduce((sum,line)=>sum+line.amount,0)),62550)
 })
-test('real block caps Ammar net 40k including coaching and reallocates only among his tasks',()=>{
+test('real block caps Ammar entitlement at 40k including coaching and reallocates only among his tasks',()=>{
  const row=salary({name:'Ammar',role:'reception',guarantee:7200,variable:33660.44})
  run(row)
  assert.equal(row.calculated_salary,40000)
@@ -83,11 +83,11 @@ test('before November 2026 no cap applies',()=>{
  run(row,'2026-10-01')
  assert.equal(row.calculated_salary,126094.64)
 })
-test('net manual bonus matters to cap, while deduction increases available variable',()=>{
+test('bonus counts toward cap and deduction never increases available variable',()=>{
  const row=salary({name:'Admin',role:'admin',guarantee:8000,variable:20000,bonus:1000,deduction:2000})
  run(row)
- assert.equal(row.calculated_salary,20000)
- assert.equal(row.non_coaching_variable_pay,13000)
+ assert.equal(row.calculated_salary,18000)
+ assert.equal(row.non_coaching_variable_pay,11000)
 })
 test('guarantee above cap fails rather than suppressing guaranteed coaching',()=>{
  const row=salary({name:'Admin',role:'admin',guarantee:21000,variable:1000})
@@ -153,4 +153,14 @@ test('Owner may select different caps for each admin every month', () => {
  assert.equal(ammar.calculated_salary,30000)
  assert.equal(shehab.calculated_salary,25000)
  assert.equal(shawki.calculated_salary,45000)
+})
+
+test('November advances reduce capped balances exactly once',()=>{
+ for(const [name,role,deduction,expected] of [['Ammar','reception',3000,37000],['Shehab','admin',4000,36000]]){
+  const row=salary({name,role,guarantee:8000,variable:70000,deduction})
+  assert.equal(run(row).error,undefined)
+  assert.equal(row.salary_before_adjustments,40000)
+  assert.equal(row.calculated_salary,expected)
+  assert.equal(row.manual_deduction,deduction)
+ }
 })

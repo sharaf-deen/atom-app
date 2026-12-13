@@ -146,17 +146,13 @@ export async function POST(req:Request){
           if (['admin','reception','super_admin'].includes(role) &&
             (!Object.prototype.hasOwnProperty.call(caps,row.staff_user_id) ||
               !Number.isFinite(cap) || cap! < 0 || cap! > 100000000)) return true
-          if (role === 'head_coach') {
-            // An advance is part of the 100k entitlement even though it
-            // reduces cash still payable. Reject old net-capped drafts.
-            return Number(row.salary_before_adjustments ?? 0) +
-              Number(row.manual_bonus ?? 0) > 100000
-          }
-          return cap !== null && Number(row.calculated_salary ?? 0) > cap
+          // All capped roles use entitlement before deductions, including bonuses.
+          return cap !== null && (Number(row.salary_before_adjustments ?? 0) +
+            Number(row.manual_bonus ?? 0) > cap)
         })
         if (invalidRow) return json(409, {
           ok:false,error:'PAYROLL_MONTHLY_CAP_EXCEEDED',
-          details:'Recalculate using the updated staff payroll role and monthly net caps.',
+          details:'Recalculate using the updated staff payroll role and monthly entitlement caps before deductions.',
         })
       }
       const currentSnapshotHash=buildPayrollSnapshotHash(snapshot as any)
