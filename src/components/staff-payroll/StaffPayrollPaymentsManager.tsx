@@ -332,6 +332,7 @@ export default function StaffPayrollPaymentsManager({
   const [pendingKey, setPendingKey] = React.useState<string | null>(null)
   const [message, setMessage] = React.useState<string | null>(null)
   const [error, setError] = React.useState<string | null>(null)
+  const [paymentFeedback, setPaymentFeedback] = React.useState<{id: string; text: string; ok: boolean} | null>(null)
   const [reversingPaymentId, setReversingPaymentId] = React.useState<string | null>(null)
   const [reversalReason, setReversalReason] = React.useState('')
   const [closeoutNote, setCloseoutNote] = React.useState('')
@@ -399,6 +400,8 @@ export default function StaffPayrollPaymentsManager({
   }
 
   async function recordPayment(calculation: ApprovalCalculation) {
+    if (pendingKey) return
+    setPaymentFeedback(null)
     const draft = drafts[calculation.id]
     if (!draft) return
 
@@ -408,22 +411,27 @@ export default function StaffPayrollPaymentsManager({
 
     if (!Number.isFinite(amount) || amount <= 0) {
       setError('Enter a payment amount greater than zero.')
+      setPaymentFeedback({id: calculation.id, text: 'Enter a payment amount greater than zero.', ok: false})
       return
     }
     if (amount > remaining + 0.005) {
       setError('Payment cannot exceed the remaining salary due.')
+      setPaymentFeedback({id: calculation.id, text: 'Payment cannot exceed the remaining salary due.', ok: false})
       return
     }
     if (!draft.paymentDate) {
       setError('Payment date is required.')
+      setPaymentFeedback({id: calculation.id, text: 'Payment date is required.', ok: false})
       return
     }
     if (draft.paymentPurpose === 'prior_advance' && calculation.manual_deduction > 0) {
       setError('This staff member already has a deducted advance in the approved salary. Do not record it again.')
+      setPaymentFeedback({id: calculation.id, text: 'This staff member already has a deducted advance in the approved salary. Do not record it again.', ok: false})
       return
     }
     if (calculation.manual_deduction > 0 && !draft.advanceAcknowledged) {
       setError('Confirm that this payment is a new salary balance payment, not the advance already deducted.')
+      setPaymentFeedback({id: calculation.id, text: 'Confirm that this payment is a new salary balance payment, not the advance already deducted.', ok: false})
       return
     }
 
@@ -436,6 +444,7 @@ export default function StaffPayrollPaymentsManager({
         action: 'record',
         approvalCalculationId: calculation.id,
         paymentPurpose: draft.paymentPurpose,
+        advanceAcknowledged: draft.advanceAcknowledged,
         amount,
         paymentMethod: draft.paymentMethod,
         paymentDate: draft.paymentDate,
@@ -446,9 +455,11 @@ export default function StaffPayrollPaymentsManager({
       setMessage(
         `Salary payment recorded for ${calculation.staff_name_snapshot}. Remaining: ${money(Number(payload.remainingDue ?? 0))}.`
       )
+      setPaymentFeedback({id: calculation.id, text: `Payment recorded. Remaining: ${money(Number(payload.remainingDue ?? 0))}.`, ok: true})
       router.refresh()
     } catch (caught: any) {
       setError(caught?.message ?? 'Failed to record salary payment.')
+      setPaymentFeedback({id: calculation.id, text: caught?.message ?? 'Failed to record salary payment.', ok: false})
     } finally {
       setPendingKey(null)
     }
@@ -1013,10 +1024,13 @@ export default function StaffPayrollPaymentsManager({
                         </label>
                       ) : null}
                       <div className="mt-3 flex justify-end">
+                        {paymentFeedback?.id === calculation.id ? (
+                          <p role="status" className={paymentFeedback.ok ? 'text-sm text-emerald-700' : 'text-sm text-red-700'}>{paymentFeedback.text}</p>
+                        ) : null}
                         <button
                           type="button"
                           onClick={() => recordPayment(calculation)}
-                          disabled={pendingKey === `record:${calculation.id}` || (calculation.manual_deduction > 0 && !draft.advanceAcknowledged)}
+                          disabled={Boolean(pendingKey) || (calculation.manual_deduction > 0 && !draft.advanceAcknowledged)}
                           className="rounded-xl border border-black bg-black px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                         >
                           {pendingKey === `record:${calculation.id}` ? 'Recording…' : 'Record payment'}

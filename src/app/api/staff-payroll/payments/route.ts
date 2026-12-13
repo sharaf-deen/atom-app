@@ -222,19 +222,12 @@ export async function POST(req: Request) {
           details:'Advance already deducted from this staff member’s approved payroll. Do not record it again as a salary payment.'})
       }
       if (paymentPurpose === 'salary_balance' && Number(approved.manual_deduction ?? 0) > 0) {
-        const {data:version,error:versionError}=await admin
-          .from('staff_payroll_approval_versions')
-          .select('approved_at')
-          .eq('id',approved.approval_version_id).maybeSingle()
-        if(versionError || !version?.approved_at) return json(409,{ok:false,error:'APPROVAL_DATE_REQUIRED'})
-        const cairoApprovalDate=new Intl.DateTimeFormat('en-CA',{
-          timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit',
-        }).format(new Date(version.approved_at))
-        // Backdated payments for someone with deducted advances are ambiguous and unsafe.
-        if(paymentDate < cairoApprovalDate) return json(409,{
-          ok:false,error:'HISTORICAL_PAYMENT_CONFLICT',
-          details:'This salary already includes deducted historical advances. Do not record payments dated before approval in the balance ledger.',
+        if (body?.advanceAcknowledged !== true) return json(409,{
+          ok:false,error:'ADVANCE_ACKNOWLEDGEMENT_REQUIRED',
+          details:'Confirm this is a distinct salary balance payment, not an advance already deducted.',
         })
+        // A distinct payment may predate approval; retain its actual payment date.
+        // Prior advances already deducted remain prohibited.
       }
 
       const { data: rows, error } = await admin.rpc(
@@ -274,6 +267,7 @@ export async function POST(req: Request) {
           payment_id: result?.payment_id ?? null,
           amount,
           payment_purpose: paymentPurpose,
+          advance_acknowledged: body?.advanceAcknowledged === true,
           payment_method: paymentMethod,
           payment_date: paymentDate,
           reference: reference || null,
