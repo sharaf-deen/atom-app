@@ -1,3 +1,4 @@
+import { parseUpgradeDiscount } from '@/lib/upgradeDiscount'
 import { NextResponse } from 'next/server'
 import { createSupabaseServerActionClient } from '@/lib/supabaseServer'
 import { createSupabaseAdminClient } from '@/lib/supabaseAdmin'
@@ -23,6 +24,8 @@ export async function GET(request:Request) {
   if(actorError)return reply(500,{ok:false,error:'ROLE_LOOKUP_FAILED'})
   if(actor?.role !== 'super_admin')return reply(403,{ok:false,error:'FORBIDDEN'})
   const input=new URL(request.url).searchParams
+  const discount=parseUpgradeDiscount(input.get('discount_mode'),input.get('discount_value'))
+  if(!discount)return reply(400,{ok:false,error:'Choose a single valid discount.'})
   const subscriptionId=input.get('subscription_id')||''
   const targetPlan=input.get('target_plan')||''
   const paymentDate=input.get('payment_date')||cairoToday()
@@ -72,9 +75,11 @@ export async function GET(request:Request) {
   // Complimentary-only access carries zero paid days; never issue extra prorated credit.
   if(sub.paid_end_date&&sub.paid_end_date<effectiveDate)
     return reply(409,{ok:false,error:'PAID_COVERAGE_EXPIRED_NO_UPGRADE_CREDIT'})
-  const {data:promotionPrice,error:promotionPriceError}=await db.rpc('membership_upgrade_promotion_price_v1',{
+  const {data:promotionPrice,error:promotionPriceError}=await db.rpc('membership_upgrade_price_v2',{...discount,
     p_target_plan:targetPlan,p_effective_date:effectiveDate,p_list_price:Number(prices[0].price_egp),
   })
+  if(promotionPriceError?.code==='22023')return reply(400,{ok:false,error:
+    promotionPriceError.message==='NO_ELIGIBLE_PROMOTION'?'No promotion applies today. Choose another pricing option.':'Enter a discount below the new plan price.'})
   if(promotionPriceError||!promotionPrice||typeof promotionPrice!=='object')
     return reply(500,{ok:false,error:'PROMOTION_PRICE_LOOKUP_FAILED'})
   const targetPriceEGP=Number(promotionPrice.finalPriceEGP)

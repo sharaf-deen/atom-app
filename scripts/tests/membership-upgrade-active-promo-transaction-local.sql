@@ -42,6 +42,26 @@ BEGIN
   INSERT INTO public.subscription_payments(subscription_id,member_id,amount,payment_method,paid_at,created_by)
   VALUES(v_old,v_member,5250,'cash',now()-interval '18 days',v_actor);
 
+  -- Preview overrides must never stack with the live 15% test promotion.
+  IF (public.membership_upgrade_price_v2('6m',v_today,8100,'none',null)->>'finalPriceEGP')::numeric IS DISTINCT FROM 8100
+    OR (public.membership_upgrade_price_v2('6m',v_today,8100,'active',null)->>'promotionId')::uuid IS DISTINCT FROM v_promo
+    OR (public.membership_upgrade_price_v2('6m',v_today,8100,'family15',null)->>'finalPriceEGP')::numeric IS DISTINCT FROM 6885
+    OR (public.membership_upgrade_price_v2('6m',v_today,8100,'family20',null)->>'finalPriceEGP')::numeric IS DISTINCT FROM 6480
+    OR (public.membership_upgrade_price_v2('6m',v_today,8100,'percent',10)->>'finalPriceEGP')::numeric IS DISTINCT FROM 7290
+    OR (public.membership_upgrade_price_v2('6m',v_today,8100,'amount',500)->>'finalPriceEGP')::numeric IS DISTINCT FROM 7600 THEN
+    RAISE EXCEPTION 'DISCOUNT_CHOICE_MISMATCH';
+  END IF;
+  BEGIN
+    PERFORM public.membership_upgrade_price_v2('6m',v_today,8100,'family15',10);
+    RAISE EXCEPTION 'STACKED_DISCOUNT_ACCEPTED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.membership_upgrade_price_v2('6m',v_today,8100,'amount',8101);
+    RAISE EXCEPTION 'EXCESS_DISCOUNT_ACCEPTED';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
   -- The original undiscounted expected supplement must never be accepted.
   BEGIN
     PERFORM public.apply_membership_upgrade_v1(

@@ -220,7 +220,7 @@ export async function generateInvoicePdfBytes(snapshot: InvoiceSnapshot) {
     if (promotionDiscount > 0) {
       y -= 16
       row('Plan list price:', money(Number(snapshot.upgrade.target_list_price_egp ?? total), snapshot.transaction.currency), 'left')
-      row('Promotion:', '-' + money(promotionDiscount, snapshot.transaction.currency), 'right')
+      row(snapshot.upgrade.promotion_title === 'Family discount' ? 'Family discount:' : 'Promotion:', '-' + money(promotionDiscount, snapshot.transaction.currency), 'right')
     }
     y -= 18
     row('Previous plan:', humanSubscriptionPlan(snapshot.upgrade.from_plan), 'left')
