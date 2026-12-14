@@ -93,7 +93,7 @@ export async function GET(req: Request) {
 
     const url = new URL(req.url)
     const month = normalizeClosedMonth(url.searchParams.get('month'))
-    const kind = url.searchParams.get('kind') === 'payments' ? 'payments' : 'summary'
+    const kind = url.searchParams.get('kind') === 'carry-forward' ? 'carry-forward' : url.searchParams.get('kind') === 'payments' ? 'payments' : 'summary'
     if (!month) {
       return json(400, {
         ok: false,
@@ -153,6 +153,8 @@ export async function GET(req: Request) {
       ]
       return csvResponse(lines.join('\r\n'), `atom-payroll-payments-${month}.csv`)
     }
+
+    if (kind === 'carry-forward') return csvResponse([csvLine(['Payroll Month','Approval Version','Previous Months Financial Adjustments EGP']),csvLine([month,report.approval_version_no,report.financial_carry_forward_amount == null ? '' : decimal(report.financial_carry_forward_amount)])].join('\r\n'), `atom-payroll-carry-forward-${month}.csv`)
 
     const lines = [
       csvLine([
