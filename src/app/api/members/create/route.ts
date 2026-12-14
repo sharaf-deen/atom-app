@@ -354,7 +354,7 @@ export async function POST(req: Request) {
       })
 
       if (!linkErr) {
-        customActionLink = extractActionLink(linkData)
+        customActionLink = extractActionLink(linkData, redirectTo)
         userId = linkData?.user?.id ?? null
 
         if (!userId) {

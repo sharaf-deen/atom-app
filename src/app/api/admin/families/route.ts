@@ -573,7 +573,7 @@ export async function POST(req: Request) {
 
       if (!linkError) {
         authUserId = linkData?.user?.id ?? null
-        const actionLink = extractActionLink(linkData)
+        const actionLink = extractActionLink(linkData, redirectTo)
 
         if (authUserId && actionLink) {
           createdNewAuthUser = true

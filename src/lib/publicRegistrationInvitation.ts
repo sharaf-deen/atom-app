@@ -29,7 +29,7 @@ export async function dispatchProvisionedRegistrationInvitation(admin: any, requ
     type: 'recovery', email: row.account_email, options: { redirectTo },
   })
   if (linkError) return { ok: false, code: 'LINK_GENERATION_REQUIRES_REVIEW' }
-  const actionLink = extractActionLink(linkData)
+  const actionLink = extractActionLink(linkData, redirectTo)
   if (!actionLink || linkData?.user?.id !== row.auth_user_id)
     return { ok: false, code: 'LINK_IDENTITY_REQUIRES_REVIEW' }
 

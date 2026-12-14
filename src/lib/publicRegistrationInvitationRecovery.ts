@@ -61,7 +61,7 @@ export async function resendRegistrationInvitation(admin: any, requestId: string
     type: 'recovery',email: row.account_email,options: { redirectTo },
   })
   if (linkError || linkData?.user?.id !== row.auth_user_id) return { ok: false, code: 'LINK_REVIEW_REQUIRED' }
-  const actionLink = extractActionLink(linkData)
+  const actionLink = extractActionLink(linkData, redirectTo)
   if (!actionLink) return { ok: false, code: 'LINK_REVIEW_REQUIRED' }
   try {
     const result = row.is_minor

@@ -453,7 +453,7 @@ export async function POST(req: Request, ctx: { params: { id: string } }) {
         options: { redirectTo },
       })
 
-      const actionLink = !linkErr ? extractActionLink(linkData) : ''
+      const actionLink = !linkErr ? extractActionLink(linkData, redirectTo) : ''
 
       if (!linkErr && actionLink) {
         const customEmail = await sendMemberInviteEmailWithQr({

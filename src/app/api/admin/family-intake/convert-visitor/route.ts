@@ -391,7 +391,7 @@ export async function POST(req: Request) {
         })
 
         if (!linkError && linkData?.user?.id) {
-          const actionLink = extractActionLink(linkData)
+          const actionLink = extractActionLink(linkData, redirectTo)
           if (actionLink) {
             guardianAuthUserId = String(linkData.user.id)
             createdAuthUserId = guardianAuthUserId
