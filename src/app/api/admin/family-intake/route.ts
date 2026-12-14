@@ -314,7 +314,7 @@ export async function POST(req: Request) {
             options: { redirectTo, data: metadata },
           })
           if (!linkError && linkData?.user?.id) {
-            const actionLink = extractActionLink(linkData)
+            const actionLink = extractActionLink(linkData, redirectTo)
             if (actionLink) {
               const sent = await sendFamilyParentInviteEmail({
                 to: guardianEmail,

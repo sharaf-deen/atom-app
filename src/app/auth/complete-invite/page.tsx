@@ -5,7 +5,12 @@ import { Suspense, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { createSupabaseBrowserClient } from '@/lib/supabaseBrowser'
 
+import { readInvitation } from '@/lib/inviteConfirmation'
+
+const expired = 'This link is invalid, expired or already used.'
+
 type State =
+  | { kind: 'confirm' }
   | { kind: 'loading'; message: string }
   | { kind: 'error'; title: string; message: string }
   | { kind: 'success'; message: string }
@@ -100,6 +105,7 @@ function CompleteInviteInner() {
     message: 'Activating your account…',
   })
 
+  const [confirmed, setConfirmed] = useState(false)
   useEffect(() => {
     let cancelled = false
     const fail = (title: string, message: string) => {
@@ -119,14 +125,33 @@ function CompleteInviteInner() {
       try {
         // Read credentials before the auth client can consume the URL fragment.
         const { access_token, refresh_token, error, error_description } = parseHash(window.location.hash)
-        if (error || error_description) {
-          fail('Link error', error_description || error || 'Invalid or expired invite link.')
+        const params = new URLSearchParams(window.location.search)
+        const fragment = new URLSearchParams(window.location.hash.slice(1))
+        if (error || error_description || fragment.has('error_code') ||
+            ['error','error_code','error_description'].some(key => params.has(key))) {
+          fail('Invitation unavailable', expired)
           return
         }
 
         // A freshly opened invite contains tokens. Handle them before checking any
         // previously stored session (which can belong to a different account).
-        if (access_token && refresh_token) {
+        let invitedUser: string | undefined
+        if (params.has('confirm') || fragment.has('atom_invite')) {
+          const invite = readInvitation(window.location.hash)
+          if (!invite) return fail('Incomplete invitation', 'Part of this link is missing. Open the full link from the latest email.')
+          if (!confirmed) return setState({ kind: 'confirm' })
+          setState({ kind: 'loading', message: 'Confirming your invitation…' })
+          const result = await withTimeout(supabase.auth.verifyOtp(invite), 12000, 'Confirmation')
+          if (cancelled) return
+          if (result.error || !result.data.session) {
+            if (result.error?.status === 429) return fail('Too many requests', 'Please wait a few minutes before reopening your email.')
+            if (result.error && (!result.error.status || result.error.status >= 500)) {
+              return fail('Connection problem', 'Please reopen the email and try again later.')
+            }
+            return fail('Invitation unavailable', expired)
+          }
+          invitedUser = result.data.session.user.id
+        } else if (access_token && refresh_token) {
           if (!cancelled) setState({ kind: 'loading', message: 'Signing you in…' })
           const { data, error: setErr } = await withTimeout(
             supabase.auth.setSession({ access_token, refresh_token }),
@@ -162,7 +187,7 @@ function CompleteInviteInner() {
           12000,
           'Session confirmation',
         )
-        if (sessionErr || !current.session) {
+        if (sessionErr || !current.session || (invitedUser && current.session.user.id !== invitedUser)) {
           fail('Session unavailable', 'Your invitation session could not be confirmed. Please retry.')
           return
         }
@@ -197,17 +222,26 @@ function CompleteInviteInner() {
 
     void run()
     return () => { cancelled = true }
-  }, [router, supabase, nextAfterPassword])
+  }, [router, supabase, nextAfterPassword, confirmed])
 
-  const retry = () => window.location.reload()
+
   const goLogin = () => router.replace(loginUrl(nextAfterPassword))
-  const goSetPassword = () => router.replace(setPasswordUrl(nextAfterPassword))
+
 
   return (
     <main className="flex min-h-[70vh] items-center justify-center px-4">
       <div className="w-full max-w-md rounded-2xl border bg-white p-6 shadow-sm">
         <div className="space-y-2">
           <h1 className="text-xl font-semibold">Complete Invite</h1>
+
+          {state.kind === 'confirm' && (
+            <div className="space-y-4 pt-2">
+              <p className="text-sm text-gray-700">Confirm your invitation to set your ATOM password on this device.</p>
+              <button type="button" className="w-full rounded-xl bg-black px-4 py-3 font-semibold text-white"
+                disabled={confirmed} onClick={() => setConfirmed(true)}>Confirm invitation</button>
+              <button type="button" onClick={goLogin} className="w-full py-2 text-sm underline">Already have a password? Sign in</button>
+            </div>
+          )}
 
           {state.kind === 'loading' && <p className="text-sm text-gray-600">{state.message}</p>}
 
@@ -220,22 +254,20 @@ function CompleteInviteInner() {
                 <div className="mt-1">{state.message}</div>
               </div>
 
-              <div className="pt-2 flex gap-2 flex-wrap">\n                <button onClick={retry} className="border rounded-lg px-4 py-2 text-sm hover:bg-gray-50">\n                  Try again\n                </button>
-                <button onClick={goLogin} className="border rounded-lg px-4 py-2 text-sm hover:bg-gray-50">
-                  Go to login
+              <div className="pt-2 flex gap-2 flex-wrap">
+                <button onClick={goLogin} className="rounded-lg bg-black text-white px-4 py-3 text-sm">
+                  Sign in with my password
                 </button>
-
-                <button onClick={goSetPassword} className="border rounded-lg px-4 py-2 text-sm hover:bg-gray-50">
-                  I already have a password
-                </button>
+                <a href="/forgot-password" className="border rounded-lg px-4 py-3 text-sm">
+                  Reset password
+                </a>
               </div>
-
-              <p className="text-xs text-gray-500 pt-2">If you need a new invite, ask an administrator to resend it.</p>
+              <p className="text-xs text-gray-500 pt-2">Open the newest ATOM email. If you still need help activating your account, ask reception for a fresh invitation.</p>
             </>
           )}
         </div>
 
-        {state.kind !== 'error' && (
+        {state.kind === 'loading' && (
           <div className="mt-4 text-xs text-gray-500">
             Please keep this tab open while we finish activating your account.
           </div>

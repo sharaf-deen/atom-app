@@ -1,3 +1,4 @@
+import { confirmationLink } from './inviteConfirmation'
 import QRCode from 'qrcode'
 
 export type MemberInviteEmailArgs = {
@@ -348,15 +349,10 @@ export async function sendMemberInviteEmailWithQr(args: MemberInviteEmailArgs): 
   }
 }
 
-export function extractActionLink(linkData: any) {
-  return (
-    linkData?.properties?.action_link ||
-    linkData?.properties?.actionLink ||
-    linkData?.action_link ||
-    linkData?.actionLink ||
-    ''
-  )
+export function extractActionLink(linkData: any, redirectTo: string) {
+  return confirmationLink(linkData?.properties, redirectTo)
 }
+
 export type FamilyParentInviteEmailArgs = {
   to: string
   actionLink: string
