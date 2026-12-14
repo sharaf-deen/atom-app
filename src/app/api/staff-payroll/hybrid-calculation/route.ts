@@ -1,3 +1,4 @@
+import { buildFinancialCarryForward, adjustedOperatingResult } from '@/lib/payrollFinancialCarryForward'
 // Staff Payroll — Hybrid Official Engine 1A
 // Draft-only endpoint. It writes the official payroll draft tables but approval
 // is blocked by the 1A migration until the later approval-integration lot.
@@ -421,6 +422,10 @@ export async function POST(req: Request) {
     const adjustments = adjustmentsResult.data ?? []
     const expenseBasisExclusions = basisExclusionsResult.data ?? []
 
+    const carryResult = await admin.from('payroll_closed_month_adjustments').select('id,original_month,target_month,status,adjustment_amount').eq('target_month',monthStart).in('status',['pending','approved']).limit(1000)
+    if (carryResult.error || (carryResult.data ?? []).length >= 1000) return json(409,{ok:false,error:'FINANCIAL_ADJUSTMENTS_LOAD_FAILED'})
+    if ((carryResult.data ?? []).some(row=>row.status==='pending')) return json(409,{ok:false,error:'FINANCIAL_ADJUSTMENTS_PENDING'})
+    const carry = buildFinancialCarryForward(monthStart,carryResult.data ?? [])
     const sourceHashes = buildPayrollSourceHashes({
       payments,
       refunds,
@@ -474,7 +479,7 @@ export async function POST(req: Request) {
     }
     eligibleOperatingExpenses = round2(eligibleOperatingExpenses - payrollBasisExcludedAmount)
     excludedPayrollExpenses = round2(excludedPayrollExpenses)
-    const operatingResultBeforePayroll = round2(netMembershipRevenue - eligibleOperatingExpenses)
+    const operatingResultBeforePayroll = adjustedOperatingResult(netMembershipRevenue, eligibleOperatingExpenses, carry.total)
 
     const staffMap = new Map(staffProfiles.map((row) => [String(row.user_id), row]))
     const compensationMap = new Map(compensationProfiles.map((row) => [String(row.staff_user_id), row]))
@@ -868,6 +873,9 @@ export async function POST(req: Request) {
       eligible_expense_count: eligibleExpenseCount,
       excluded_payroll_expenses: excludedPayrollExpenses,
       excluded_payroll_expense_count: excludedPayrollExpenseCount,
+      financial_carry_forward_amount: carry.total,
+      financial_carry_forward_hash: carry.hash,
+      financial_carry_forward_entries: carry.entries,
       operating_result_before_payroll: operatingResultBeforePayroll,
       guaranteed_payroll: guaranteedPayroll,
       fixed_base_payroll: fixedBasePayroll,
