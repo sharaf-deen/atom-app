@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 import { NextResponse } from 'next/server'
+import { lookupAge, lookupTerms } from '@/lib/memberLookup'
 import { getSessionUser } from '@/lib/session'
 import { MEMBER_LIKE_ROLES, canOpenOtherMemberProfile, hasLifetimeGymAccess, type Role } from '@/lib/rbac'
 import { createSupabaseAdminClient } from '@/lib/supabaseAdmin'
@@ -60,21 +61,29 @@ export async function GET(req: Request) {
     )
   }
 
-  if (!canOpenOtherMemberProfile(me.role)) {
+  const { searchParams } = new URL(req.url)
+  const lookup = searchParams.get('lookup') === '1'
+  const assistant = me.role === 'assistant_coach'
+  const coaching = assistant || me.role === 'coach' || me.role === 'head_coach'
+  if (!canOpenOtherMemberProfile(me.role) || (assistant && !lookup) || (lookup && !coaching)) {
     return NextResponse.json(
       { ok: false, error: 'FORBIDDEN' },
       { status: 403, headers: { 'Cache-Control': 'no-store' } },
     )
   }
 
-  const { searchParams } = new URL(req.url)
   const q = normalizeQ(searchParams.get('q'))
+  const terms = lookup ? lookupTerms(q) : null
+  if (lookup && !terms) {
+    return NextResponse.json({ok:false,error:'Enter at least two letters or a valid ATOM ID.'},
+      {status:400,headers:{'Cache-Control':'no-store'}})
+  }
   const qDigits = digitsOnly(q)
 
   const limitParam = Number(searchParams.get('limit') || 50)
   const pageParam = Number(searchParams.get('page') || 1)
-  const limit = Math.min(Math.max(limitParam, 1), 200)
-  const page = Math.max(pageParam, 1)
+  const limit = lookup ? 10 : Math.min(Math.max(limitParam, 1), 200)
+  const page = lookup ? 1 : Math.max(pageParam, 1)
   const from = (page - 1) * limit
   const to = from + limit - 1
 
@@ -82,51 +91,29 @@ export async function GET(req: Request) {
     const admin = createSupabaseAdminClient()
     const today = cairoTodayDateOnly()
 
-    let qb = (q
-      ? admin
-          .from('profiles')
-          .select(
-            `
-        user_id,
-        email,
-        first_name,
-        last_name,
-        phone,
-        role,
-        created_at,
-        member_id,
-        date_of_birth
-      `,
-            { count: 'exact' },
-          )
-      : admin
-          .from('profiles')
-          .select(
-            `
-        user_id,
-        email,
-        first_name,
-        last_name,
-        phone,
-        role,
-        created_at,
-        member_id,
-        date_of_birth
-      `,
-          ))
+    const columns = coaching
+      ? 'user_id,first_name,last_name,role,created_at,member_id,date_of_birth'
+      : 'user_id,email,first_name,last_name,phone,role,created_at,member_id,date_of_birth'
+    let qb = admin.from('profiles').select(columns, q ? {count:'exact'} : {})
       .in('role', [...MEMBER_LIKE_ROLES])
-       .is('archived_at', null)
+      .is('archived_at', null)
       .order('created_at', { ascending: false })
       .range(from, to)
 
-    if (q) {
+    if (terms?.id) {
+      qb = qb.eq('member_id', terms.id)
+    } else if (terms) {
+      for (const word of terms.names) {
+        qb = qb.or(`first_name.ilike.%${word}%,last_name.ilike.%${word}%`)
+      }
+    } else if (q) {
       const ors: string[] = [
         `first_name.ilike.%${q}%`,
         `last_name.ilike.%${q}%`,
         `member_id.ilike.%${q}%`,
       ]
 
-      if (me.role !== 'coach' && me.role !== 'head_coach') {
+      if (!coaching) {
         ors.push(`email.ilike.%${q}%`)
         ors.push(`phone.ilike.%${q}%`)
         if (qDigits.length >= 4) {
@@ -152,10 +139,10 @@ export async function GET(req: Request) {
 
     const items: MemberRow[] = (data ?? []).map((r: any) => ({
       user_id: r.user_id,
-      email: me.role === 'coach' || me.role === 'head_coach' ? null : r.email ?? null,
+      email: coaching ? null : r.email ?? null,
       first_name: r.first_name ?? null,
       last_name: r.last_name ?? null,
-      phone: me.role === 'coach' || me.role === 'head_coach' ? null : r.phone ?? null,
+      phone: coaching ? null : r.phone ?? null,
       role: (r.role ?? null) as Role | null,
       created_at: r.created_at ?? null,
       member_id: r.member_id ?? null,
@@ -172,7 +159,7 @@ export async function GET(req: Request) {
         const { data: subs, error: subsError } = await admin
           .from('subscriptions')
           .select(
-            'member_id, end_date, status, subscription_type, frozen_from, frozen_until, sessions_total, sessions_used'
+            'member_id, start_date, end_date, status, subscription_type, frozen_from, frozen_until, sessions_total, sessions_used'
           )
           .eq('status', 'active')
           .in('member_id', nonLifetimeIds)
@@ -182,7 +169,7 @@ export async function GET(req: Request) {
 
           for (const s of subs ?? []) {
             const mid = (s as any)?.member_id as string | null
-            if (!mid) continue
+            if (!mid || (s.start_date && s.start_date > today)) continue
 
             const subscriptionType = (
               (s as any)?.subscription_type ??
@@ -212,6 +199,14 @@ export async function GET(req: Request) {
       }
     }
 
+    if (lookup) {
+      const results = items.map(m => ({
+        user_id:m.user_id, created_at:m.created_at, first_name:m.first_name, last_name:m.last_name, member_id:m.member_id,
+        age:lookupAge(m.date_of_birth,today), is_active:m.is_active,
+      }))
+      return NextResponse.json({ok:true,items:results,more:(count ?? 0)>limit},
+        {headers:{'Cache-Control':'no-store'}})
+    }
     return NextResponse.json(
       { ok: true, items, page, limit, total: count ?? null },
       { headers: { 'Cache-Control': 'no-store' } },

@@ -250,7 +250,7 @@ export function canAccessInactiveMembers(role: Role | null | undefined) {
 }
 
 export function canOpenOtherMemberProfile(role: Role | null | undefined) {
-  return canAccessMembersList(role) || role === 'coach' || role === 'head_coach'
+  return canAccessMembersList(role) || hasAnyRole(role, COACH_ROLES)
 }
 
 export function canAccessCrm(role: Role | null | undefined) {

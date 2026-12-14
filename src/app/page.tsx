@@ -768,7 +768,7 @@ function buildMemberPriorities(snapshot: MembershipSnapshot, unreadCount: number
   ]
 }
 
-function buildStaffPriorities(role: 'coach' | 'assistant_coach' | 'head_coach', unreadCount: number, hasQr: boolean): PriorityItem[] {
+function buildStaffPriorities(unreadCount: number, hasQr: boolean): PriorityItem[] {
   return [
     {
       href: '/profile',
@@ -787,14 +787,11 @@ function buildStaffPriorities(role: 'coach' | 'assistant_coach' | 'head_coach', 
       tone: unreadCount > 0 ? 'warning' : 'neutral',
     },
     {
-      href: role === 'assistant_coach' ? '/schedule' : '/members',
-      eyebrow: role === 'assistant_coach' ? 'Training useful' : 'Lookup today',
-      title: role === 'assistant_coach' ? 'Open the schedule' : 'Open member lookup',
-      desc:
-        role === 'assistant_coach'
-          ? 'Keep the day moving with fast access to your schedule and staff shortcuts.'
-          : 'Search a member quickly with read-only access when you need to help on the mat.',
-      icon: role === 'assistant_coach' ? CalendarDays : UserRoundSearch,
+      href: '#member-lookup',
+      eyebrow: 'On the mat',
+      title: 'Open member lookup',
+      desc: 'Check a member’s status by name or ATOM ID.',
+      icon: UserRoundSearch,
       tone: 'neutral',
     },
     {
@@ -1415,11 +1412,6 @@ export default async function HomePage() {
             ]}
           />
           <SuperAdminPages />
-          <HomeMemberLookup
-            title="Member lookup"
-            subtitle="Find a member without leaving your home."
-            canOpenProfile
-          />
         </section>
         <footer className="mx-auto max-w-6xl px-4 pb-10 pt-1 text-xs text-[hsl(var(--muted))]">
           © {new Date().getFullYear()} ATOM Jiu-Jitsu
@@ -1467,7 +1459,7 @@ export default async function HomePage() {
             <PriorityGrid
               title="Training useful today"
               subtitle="Useful only, with less repetition."
-              items={buildStaffPriorities(user.role, unreadNotificationsCount, Boolean(qrCode))}
+              items={buildStaffPriorities(unreadNotificationsCount, Boolean(qrCode))}
             />
 
             <div className="grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
@@ -1479,14 +1471,11 @@ export default async function HomePage() {
               />
             </div>
 
-            {(user.role === 'coach' || user.role === 'head_coach') ? (
-              <HomeMemberLookup
-                title="Quick member lookup"
-                subtitle="Coach access is read-only. Search fast when you need help on the mat."
-                canOpenProfile
-                showSensitiveFields={false}
-              />
-            ) : null}
+            <HomeMemberLookup
+              title="Quick member lookup"
+              subtitle="Read-only. Search by full name or ATOM ID."
+              canOpenProfile
+            />
           </>
         ) : null}
 
@@ -1512,12 +1501,6 @@ export default async function HomePage() {
             />
 
             <div className="grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">
-              <HomeMemberLookup
-                title="Member lookup"
-                subtitle="Search and open member pages without leaving the dashboard."
-                canOpenProfile
-              />
-              <div className="space-y-4">
                 <HomeNotificationsTile
                   href="/notifications"
                   label="Notifications"
@@ -1530,7 +1513,6 @@ export default async function HomePage() {
                   hint="Reporting, exports and extended operational controls."
                   href="/admin"
                 />
-              </div>
             </div>
           </>
         ) : null}
