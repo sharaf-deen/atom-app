@@ -44,6 +44,7 @@ export type StaffPayrollAccountingReport = {
   approved_by_name: string | null
   approval_note: string | null
   rate_model: string
+  financial_carry_forward_amount: number | null
   rows: StaffPayrollAccountingRow[]
   payments: StaffPayrollAccountingPayment[]
   totals: {
@@ -78,6 +79,7 @@ function emptyReport(monthStart: string, snapshotStatus: string | null): StaffPa
     approved_by_name: null,
     approval_note: null,
     rate_model: 'legacy_performance_bonus',
+    financial_carry_forward_amount: null,
     rows: [],
     payments: [],
     totals: {
@@ -117,7 +119,7 @@ export async function loadStaffPayrollAccountingReport(
 
   const versionResult = await admin
     .from('staff_payroll_approval_versions')
-    .select('id,version_no,approved_at,approved_by_name_snapshot,approval_note')
+    .select('id,version_no,approved_at,approved_by_name_snapshot,approval_note,snapshot_payload')
     .eq('snapshot_id', snapshot.id)
     .eq('version_no', snapshot.approval_version_no)
     .maybeSingle()
@@ -243,6 +245,7 @@ export async function loadStaffPayrollAccountingReport(
     approved_by_name: String(version.approved_by_name_snapshot ?? 'Super Admin'),
     approval_note: version.approval_note ? String(version.approval_note) : null,
     rate_model: String(snapshot.rate_model ?? 'legacy_performance_bonus'),
+    financial_carry_forward_amount: version.snapshot_payload?.financial_carry_forward_amount == null ? null : amount(version.snapshot_payload.financial_carry_forward_amount),
     rows,
     payments,
     totals: {
