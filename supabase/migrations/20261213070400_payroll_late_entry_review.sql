@@ -8,6 +8,8 @@ declare c record; result uuid;
 begin
  if p_actor is null or p_reason is null or length(trim(p_reason)) not between 20 and 1500 then raise exception 'INVALID_REVIEW'; end if;
  if p_target is null or extract(day from p_target)<>1 or p_target<=p_month then raise exception 'INVALID_TARGET'; end if;
+ if not exists(select 1 from public.profiles where user_id=p_actor and role='super_admin') then raise exception 'FORBIDDEN'; end if;
+ lock table public.payroll_closed_month_adjustments in share row exclusive mode;
  perform pg_advisory_xact_lock(hashtextextended('payroll-review:'||p_kind||':'||p_source,0));
  select * into strict c from public.payroll_late_entry_candidates where source_kind=p_kind and source_id=p_source and original_month=p_month;
  if not c.potentially_eligible or c.amount is distinct from p_amount or p_amount<=0 then raise exception 'STALE_OR_INELIGIBLE_SOURCE'; end if;
@@ -21,6 +23,8 @@ returns void language plpgsql security invoker set search_path='' as $$
 declare a public.payroll_closed_month_adjustments%rowtype;
 begin
  if p_actor is null then raise exception 'INVALID_ACTOR'; end if;
+ if not exists(select 1 from public.profiles where user_id=p_actor and role='super_admin') then raise exception 'FORBIDDEN'; end if;
+ lock table public.payroll_closed_month_adjustments in share row exclusive mode;
  select * into strict a from public.payroll_closed_month_adjustments where id=p_id for update;
  if p_decision='approve' and a.status='pending' then
  if not exists(select 1 from public.payroll_late_entry_candidates c where c.source_kind=a.source_kind and c.source_id=a.source_id and c.original_month=a.original_month and c.potentially_eligible and c.amount=a.corrected_amount) then raise exception 'STALE_SOURCE'; end if;
