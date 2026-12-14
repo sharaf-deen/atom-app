@@ -70,7 +70,7 @@ test('15% membership offer applies to target price without discounting the exist
 
 test('upgrade quote and apply use the same authoritative promotion pricing rule',()=>{
  const quoteRoute=fs.readFileSync('src/app/api/admin/membership-upgrades/quote/route.ts','utf8')
- const migration=fs.readFileSync('supabase/migrations/20261214120000_upgrade_discount_choice.sql','utf8')
+ const migration=fs.readFileSync('supabase/migrations/20261214155019_upgrade_discount_choice.sql','utf8')
  const invoice=fs.readFileSync('src/lib/membershipUpgradeInvoice.ts','utf8')
  assert.match(quoteRoute,/rpc\('membership_upgrade_price_v2'/)
  assert.match(migration,/membership_upgrade_price_v2\(p_to_plan,v_today,v_base_price,p_discount_mode,p_discount_value\)/)
