@@ -1,3 +1,4 @@
+import { buildFinancialCarryForward } from '@/lib/payrollFinancialCarryForward'
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
@@ -71,7 +72,7 @@ export default async function StaffPayrollSimulatorPage({ searchParams }: { sear
   const monthStart = `${selectedMonth}-01`
   const snapshotResult = await admin
     .from('staff_payroll_monthly_snapshots')
-    .select('id,month_start,status,rate_model,variable_payroll_percent,safety_reserve_percent,membership_revenue,paid_membership_refunds,net_membership_revenue,eligible_operating_expenses,financial_carry_forward_amount,operating_result_before_payroll,fixed_base_payroll,guaranteed_payroll,safety_reserve_amount,variable_payroll_pool,variable_pool_weighted_hours,variable_weighted_hour_value,manual_bonus_total,manual_deduction_total,calculated_payroll_total,missing_hours_task_count,unconfigured_staff_count')
+    .select('id,month_start,status,rate_model,variable_payroll_percent,safety_reserve_percent,membership_revenue,paid_membership_refunds,net_membership_revenue,eligible_operating_expenses,financial_carry_forward_amount,financial_carry_forward_hash,operating_result_before_payroll,fixed_base_payroll,guaranteed_payroll,safety_reserve_amount,variable_payroll_pool,variable_pool_weighted_hours,variable_weighted_hour_value,manual_bonus_total,manual_deduction_total,calculated_payroll_total,missing_hours_task_count,unconfigured_staff_count')
     .eq('month_start', monthStart)
     .maybeSingle()
 
@@ -91,7 +92,16 @@ export default async function StaffPayrollSimulatorPage({ searchParams }: { sear
     .is('voided_at', null)
     .limit(100000)
 
-  const loadError = snapshotResult.error?.message || calculationsResult.error?.message || taskLogsResult.error?.message || ''
+  let carryWarning = ''
+  if (snapshotResult.data?.status === 'draft') {
+    const current = await admin.from('payroll_closed_month_adjustments').select('id,original_month,target_month,status,adjustment_amount').eq('target_month',monthStart).in('status',['pending','approved']).limit(1000)
+    if (current.error || (current.data ?? []).length >= 1000 || (current.data ?? []).some(row=>row.status==='pending')) carryWarning = 'Financial adjustments require review before simulation.'
+    else {
+      const carry = buildFinancialCarryForward(monthStart,current.data ?? [])
+      if (carry.hash !== snapshotResult.data.financial_carry_forward_hash) carryWarning = 'Financial adjustments changed. Recalculate the official draft before simulation.'
+    }
+  }
+  const loadError = carryWarning || snapshotResult.error?.message || calculationsResult.error?.message || taskLogsResult.error?.message || ''
   const snapshot = snapshotResult.data ? {
     id: String(snapshotResult.data.id),
     month_start: String(snapshotResult.data.month_start),
@@ -167,7 +177,7 @@ export default async function StaffPayrollSimulatorPage({ searchParams }: { sear
           <div className="mt-2 text-sm text-[hsl(var(--muted))]">Calculate this month once in Salary Calculation before running scenarios. The simulator needs the latest draft or approved calculation as its real-world baseline.</div>
         </section>
       ) : null}
-      {snapshot ? <StaffPayrollScenarioSimulator monthStart={monthStart} snapshot={snapshot} calculations={calculations} taskLogs={taskLogs} canTransfer={canTransfer} /> : null}
+      {snapshot && !loadError ? <StaffPayrollScenarioSimulator monthStart={monthStart} snapshot={snapshot} calculations={calculations} taskLogs={taskLogs} canTransfer={canTransfer} /> : null}
     </main>
   )
 }
