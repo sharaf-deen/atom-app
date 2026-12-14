@@ -71,7 +71,7 @@ export default async function StaffPayrollSimulatorPage({ searchParams }: { sear
   const monthStart = `${selectedMonth}-01`
   const snapshotResult = await admin
     .from('staff_payroll_monthly_snapshots')
-    .select('id,month_start,status,rate_model,variable_payroll_percent,safety_reserve_percent,membership_revenue,paid_membership_refunds,net_membership_revenue,eligible_operating_expenses,operating_result_before_payroll,fixed_base_payroll,guaranteed_payroll,safety_reserve_amount,variable_payroll_pool,variable_pool_weighted_hours,variable_weighted_hour_value,manual_bonus_total,manual_deduction_total,calculated_payroll_total,missing_hours_task_count,unconfigured_staff_count')
+    .select('id,month_start,status,rate_model,variable_payroll_percent,safety_reserve_percent,membership_revenue,paid_membership_refunds,net_membership_revenue,eligible_operating_expenses,financial_carry_forward_amount,operating_result_before_payroll,fixed_base_payroll,guaranteed_payroll,safety_reserve_amount,variable_payroll_pool,variable_pool_weighted_hours,variable_weighted_hour_value,manual_bonus_total,manual_deduction_total,calculated_payroll_total,missing_hours_task_count,unconfigured_staff_count')
     .eq('month_start', monthStart)
     .maybeSingle()
 
@@ -103,6 +103,7 @@ export default async function StaffPayrollSimulatorPage({ searchParams }: { sear
     paid_membership_refunds: Number(snapshotResult.data.paid_membership_refunds ?? 0),
     net_membership_revenue: Number(snapshotResult.data.net_membership_revenue ?? 0),
     eligible_operating_expenses: Number(snapshotResult.data.eligible_operating_expenses ?? 0),
+    financial_carry_forward_amount: Number(snapshotResult.data.financial_carry_forward_amount ?? 0),
     operating_result_before_payroll: Number(snapshotResult.data.operating_result_before_payroll ?? 0),
     fixed_base_payroll: Number(snapshotResult.data.fixed_base_payroll ?? snapshotResult.data.guaranteed_payroll ?? 0),
     safety_reserve_amount: Number(snapshotResult.data.safety_reserve_amount ?? 0),
