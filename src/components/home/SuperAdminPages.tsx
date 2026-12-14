@@ -61,6 +61,7 @@ export const SUPER_ADMIN_PAGE_GROUPS = [
   ] },
   { title: 'Staff Payroll', pages: [
     { href: '/admin/staff-payroll', label: 'Staff Payroll' },
+    { href: '/admin/staff-payroll/financial-adjustments', label: 'Financial Adjustments' },
     { href: '/admin/staff-payroll/dashboard', label: 'Dashboard' },
     { href: '/admin/staff-payroll/staff', label: 'Staff' },
     { href: '/admin/staff-payroll/rates', label: 'Rates' },
