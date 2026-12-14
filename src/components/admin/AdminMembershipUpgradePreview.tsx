@@ -13,6 +13,10 @@ const money=(n:number)=>new Intl.NumberFormat('en-EG',{style:'currency',currency
 export default function AdminMembershipUpgradePreview({subscriptionId,today}:{subscriptionId:string;today:string}) {
  const [id,setId]=useState(subscriptionId)
  const [target,setTarget]=useState('3m')
+ const [discountMode,setDiscountMode]=useState('')
+ const [discountValue,setDiscountValue]=useState('')
+ const manual=discountMode==='amount'||discountMode==='percent'
+ const pricing={discount_mode:discountMode,...(manual?{discount_value:discountValue}:{})}
  const [paymentDate,setPaymentDate]=useState(today)
  const [quote,setQuote]=useState<Quote|null>(null)
  const [error,setError]=useState('')
@@ -30,7 +34,7 @@ export default function AdminMembershipUpgradePreview({subscriptionId,today}:{su
  async function calculate() {
   setLoading(true);setError('');setQuote(null);setApplied(null);setInvoiceOk(null);setInvoice(null);setInvoiceError('');requestKey.current=null;setReceiptAttested(false)
   try{
-   const args=new URLSearchParams({subscription_id:id.trim(),target_plan:target,payment_date:paymentDate})
+   const args=new URLSearchParams({...pricing,subscription_id:id.trim(),target_plan:target,payment_date:paymentDate})
    const res=await fetch('/api/admin/membership-upgrades/quote?'+args.toString(),{cache:'no-store'})
    const data=await res.json()
    if(!res.ok||!data.ok)throw new Error(data.error||'Unable to calculate upgrade')
@@ -45,7 +49,7 @@ export default function AdminMembershipUpgradePreview({subscriptionId,today}:{su
   try {
    if(!requestKey.current)requestKey.current=crypto.randomUUID()
    const res=await fetch('/api/admin/membership-upgrades/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-    subscription_id:id.trim(),target_plan:target,payment_date:quote.payment_date,payment_method:paymentMethod,
+    ...pricing,promotion_id:quote.promotion?.id??null,subscription_id:id.trim(),target_plan:target,payment_date:quote.payment_date,payment_method:paymentMethod,
     request_key:requestKey.current,expected_credit_egp:quote.quote.creditEGP,expected_payment_egp:quote.quote.paymentDueEGP,
     receipt_attested:receiptAttested,bank_reference:bankReference,approval_note:approvalNote,
    })})
@@ -63,18 +67,43 @@ export default function AdminMembershipUpgradePreview({subscriptionId,today}:{su
    <h1 className="text-2xl font-semibold">Membership Upgrade — Super Admin</h1>
    <p className="mt-2 text-sm text-gray-600">First preview the financial credit and supplement. Only explicit Super Admin approval applies the membership upgrade and records the additional actual payment.</p>
   </div>
-  <form onSubmit={e=>{e.preventDefault();void calculate()}} className="space-y-4 rounded-2xl border p-5">
+  <form onSubmit={e=>{e.preventDefault();void calculate()}}>
+   <fieldset disabled={loading||applying} className="space-y-4 rounded-2xl border p-5">
    <label className="block text-sm font-medium">Current subscription ID
     <input className="mt-1 block w-full rounded-xl border p-3 text-sm" required value={id} onChange={e=>{setId(e.target.value);setQuote(null)}} placeholder="Select an active subscription from a member profile"/>
    </label>
    <label className="block text-sm font-medium">Upgrade to
-    <select className="mt-1 block w-full rounded-xl border p-3" value={target} onChange={e=>{setTarget(e.target.value);setQuote(null)}}>{PLANS.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
+    <select className="mt-1 block w-full rounded-xl border p-3" value={target} onChange={e=>{setTarget(e.target.value);setDiscountMode('');setDiscountValue('');setQuote(null)}}>{PLANS.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
    </label>
+   <div className="space-y-2 rounded-xl bg-gray-50 p-3">
+    <label className="block text-sm font-medium">Discount
+     <select required className="mt-1 block w-full rounded-xl border bg-white p-3"
+       value={discountMode} onChange={e=>{setDiscountMode(e.target.value);setDiscountValue('');setQuote(null);setError('')}}>
+      <option value="" disabled>Choose pricing</option>
+      <option value="none">No discount — full price</option>
+      <option value="active">Best eligible active promotion</option>
+      {target!=='1m'&&<>
+       <option value="family15">Family — 2 children (15%)</option>
+       <option value="family20">Family — 3 children (20%)</option>
+       <option value="percent">Manual promotion (%)</option>
+       <option value="amount">Manual promotion (EGP off)</option>
+      </>}
+     </select>
+    </label>
+    {manual&&<label className="block text-sm font-medium">
+      {discountMode==='amount'?'Amount to deduct (EGP)':'Percentage off (%)'}
+      <input type="number" inputMode="decimal" min="0.01" step="0.01" max={discountMode==='percent'?99.99:99999999.99}
+       required className="mt-1 block w-full rounded-xl border p-3" value={discountValue}
+       onChange={e=>{setDiscountValue(e.target.value);setQuote(null);setError('')}}/>
+    </label>}
+    <p className="text-xs text-gray-600">{discountMode.startsWith('family')?'Verify family eligibility before approval. ':''}Only one discount applies, before the remaining credit is deducted.</p>
+   </div>
    <label className="block text-sm font-medium">Payment Date (can be in the past)
     <input type="date" className="mt-1 block w-full rounded-xl border p-3" value={paymentDate} max={today} required onChange={e=>{setPaymentDate(e.target.value);setQuote(null)}}/>
    </label>
    <p className="text-xs text-gray-600">The payment date is independent of the upgrade effective date. Backdating a payment will not backdate the membership period.</p>
    <button type="submit" disabled={loading} className="rounded-xl bg-black px-4 py-2.5 font-medium text-white disabled:opacity-50">{loading?'Calculating…':'Calculate remaining credit'}</button>
+   </fieldset>
   </form>
   {error&&<div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800" role="alert">{error}</div>}
   {quote&&<section className="space-y-3 rounded-2xl border p-5">
@@ -85,10 +114,10 @@ export default function AdminMembershipUpgradePreview({subscriptionId,today}:{su
     <div><dt className="text-sm text-gray-500">Cash received + existing carried credit</dt><dd>{money(quote.quote.capturedPaidEGP)}</dd></div>
     <div><dt className="text-sm text-gray-500">Unused credit</dt><dd>{money(quote.quote.creditEGP)}</dd></div>
     <div><dt className="text-sm text-gray-500">New plan list price</dt><dd>{money(quote.promotion?.original_price_egp ?? quote.quote.targetPriceEGP)}</dd></div>
-    <div><dt className="text-sm text-gray-500">Active promotion</dt>
-      <dd>{quote.promotion?.id ? `${quote.promotion.title} (−${money(quote.promotion.discount_egp)})` : 'None applicable on the upgrade effective date'}</dd>
+    <div><dt className="text-sm text-gray-500">Discount</dt>
+      <dd>{quote.promotion?.discount_egp ? `${quote.promotion.title || 'Promotion'}${quote.promotion.discount_type==='percent'?' '+quote.promotion.discount_value+'%':''} (−${money(quote.promotion.discount_egp)})` : 'No discount'}</dd>
     </div>
-    <div><dt className="text-sm text-gray-500">New plan price after promotion</dt><dd className="font-semibold">{money(quote.quote.targetPriceEGP)}</dd></div>
+    <div><dt className="text-sm text-gray-500">New plan price after discount</dt><dd className="font-semibold">{money(quote.quote.targetPriceEGP)}</dd></div>
     <div><dt className="text-sm text-gray-500">Payment Date</dt><dd>{quote.payment_date}</dd></div>
     <div><dt className="text-sm text-gray-500">Upgrade effective date</dt><dd>{quote.quote.effectiveDate}</dd></div>
     <div><dt className="text-sm text-gray-500">Additional payment required</dt><dd className="text-xl font-bold">{money(quote.quote.paymentDueEGP)}</dd></div>

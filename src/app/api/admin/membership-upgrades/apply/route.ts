@@ -1,3 +1,4 @@
+import { parseUpgradeDiscount } from '@/lib/upgradeDiscount'
 import { NextResponse } from 'next/server'
 import { revalidatePath,revalidateTag } from 'next/cache'
 import { ensureMembershipUpgradeInvoice } from '@/lib/membershipUpgradeInvoice'
@@ -21,6 +22,8 @@ export async function POST(request:Request) {
   if(actorError)return reply(500,{ok:false,error:'ROLE_LOOKUP_FAILED'})
   if(actor?.role!=='super_admin')return reply(403,{ok:false,error:'SUPER_ADMIN_REQUIRED'})
   const body=await request.json().catch(()=>null)
+  const discount=parseUpgradeDiscount(body?.discount_mode,body?.discount_value)
+  if(!discount)return reply(400,{ok:false,error:'INVALID_DISCOUNT_CHOICE'})
   const fromId=String(body?.subscription_id||'')
   const target=String(body?.target_plan||'')
   const paymentDate=String(body?.payment_date||'')
@@ -44,7 +47,7 @@ export async function POST(request:Request) {
   if(['instapay','bank_transfer'].includes(method)&&bankRef.length<3)
     return reply(400,{ok:false,error:'BANK_REFERENCE_REQUIRED'})
   const admin=createSupabaseAdminClient()
-  const {data,error}=await admin.rpc('apply_membership_upgrade_v1',{
+  const {data,error}=await admin.rpc('apply_membership_upgrade_v2',{...discount,p_expected_promotion_id:body.promotion_id??null,
    p_from_subscription_id:fromId,p_to_plan:target,p_payment_date:paymentDate,p_payment_method:method,
    p_actor:auth.user.id,p_idempotency_key:requestKey,p_expected_credit:credit,
    p_expected_due:due,p_receipt_attested:true,p_bank_reference:bankRef||null,p_approval_note:note||null,
