@@ -3,6 +3,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
+import { buildFinancialCarryForward } from '@/lib/payrollFinancialCarryForward'
 import { getSupabaseAdminKey } from '@/lib/supabaseAdmin'
 import { NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
@@ -65,7 +66,7 @@ export async function POST(req:Request){
       const approvalNote=cleanString(body?.approvalNote??body?.approval_note,2000)
       const {data:snapshot,error:snapshotError}=await admin
         .from('staff_payroll_monthly_snapshots')
-        .select('id,month_start,status,rate_model,admin_salary_caps,staff_count,missing_hours_task_count,unconfigured_staff_count,calculated_payroll_total,financial_source_hash,task_source_hash,compensation_source_hash,staff_source_hash,draft_snapshot_hash,draft_calculation_hash,coach_session_rate,head_coach_session_rate,coach_session_count,head_coach_session_count,guaranteed_coaching_payroll,variable_payroll_percent,safety_reserve_percent,safety_reserve_amount,variable_payroll_pool,fixed_base_payroll,variable_pool_weighted_hours,variable_weighted_hour_value,eligible_revenue_scope,bonus_pool_percent,membership_revenue,membership_payment_count,paid_membership_refunds,paid_membership_refund_count,net_membership_revenue,eligible_operating_expenses,eligible_expense_count,excluded_payroll_expenses,excluded_payroll_expense_count,operating_result_before_payroll,guaranteed_payroll,minimum_task_payroll,available_result_after_guaranteed_payroll,performance_bonus_pool,dynamic_task_supplement_pool,salary_before_adjustments_total,manual_bonus_total,manual_deduction_total,net_manual_adjustment_total')
+        .select('id,month_start,status,rate_model,financial_carry_forward_amount,financial_carry_forward_hash,financial_carry_forward_entries,admin_salary_caps,staff_count,missing_hours_task_count,unconfigured_staff_count,calculated_payroll_total,financial_source_hash,task_source_hash,compensation_source_hash,staff_source_hash,draft_snapshot_hash,draft_calculation_hash,coach_session_rate,head_coach_session_rate,coach_session_count,head_coach_session_count,guaranteed_coaching_payroll,variable_payroll_percent,safety_reserve_percent,safety_reserve_amount,variable_payroll_pool,fixed_base_payroll,variable_pool_weighted_hours,variable_weighted_hour_value,eligible_revenue_scope,bonus_pool_percent,membership_revenue,membership_payment_count,paid_membership_refunds,paid_membership_refund_count,net_membership_revenue,eligible_operating_expenses,eligible_expense_count,excluded_payroll_expenses,excluded_payroll_expense_count,operating_result_before_payroll,guaranteed_payroll,minimum_task_payroll,available_result_after_guaranteed_payroll,performance_bonus_pool,dynamic_task_supplement_pool,salary_before_adjustments_total,manual_bonus_total,manual_deduction_total,net_manual_adjustment_total')
         .eq('id',snapshotId).maybeSingle()
 
       if(snapshotError) return json(500,{ok:false,error:'SNAPSHOT_LOOKUP_FAILED',details:snapshotError.message})
@@ -172,6 +173,11 @@ export async function POST(req:Request){
           details:'Recalculate using the updated staff payroll role and monthly entitlement caps before deductions.',
         })
       }
+      const carryResult=await admin.from('payroll_closed_month_adjustments').select('id,original_month,target_month,status,adjustment_amount').eq('target_month',monthStart).in('status',['pending','approved']).limit(1000)
+      if(carryResult.error || (carryResult.data??[]).length>=1000) return json(409,{ok:false,error:'FINANCIAL_ADJUSTMENTS_LOAD_FAILED'})
+      if((carryResult.data??[]).some(row=>row.status==='pending')) return json(409,{ok:false,error:'FINANCIAL_ADJUSTMENTS_PENDING'})
+      const carry=buildFinancialCarryForward(monthStart,carryResult.data??[])
+      if(snapshot.financial_carry_forward_hash!==carry.hash || Number(snapshot.financial_carry_forward_amount)!==carry.total) return json(409,{ok:false,error:'FINANCIAL_ADJUSTMENTS_RECALC_REQUIRED'})
       const currentSnapshotHash=buildPayrollSnapshotHash(snapshot as any)
       const currentCalculationHash=buildPayrollCalculationsHash((calculationsResult.data??[]) as any[])
 
