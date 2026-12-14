@@ -219,6 +219,11 @@ export function buildPayrollSnapshotHash(snapshot: Record<string, any>) {
     }
   }
 
+  if (snapshot.financial_carry_forward_hash != null) {
+    core.financial_carry_forward_hash = String(snapshot.financial_carry_forward_hash)
+    core.financial_carry_forward_amount = normalizeNumber(snapshot.financial_carry_forward_amount)
+    core.financial_carry_forward_entries = snapshot.financial_carry_forward_entries
+  }
   return stableHash(core)
 }
 
