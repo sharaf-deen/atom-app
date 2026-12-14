@@ -152,6 +152,7 @@ export default function StaffPayrollAccountingReport({
             </div>
           </section>
 
+          {report.financial_carry_forward_amount != null && <section className="rounded-2xl border p-4"><div className="font-semibold">Previous months financial adjustments</div><div>{money(report.financial_carry_forward_amount)}</div><p className="text-xs">Payroll calculation only; not a current-month accounting expense or salary deduction.</p><a className="underline" href={`/api/staff-payroll/accounting-export?month=${selectedMonth}&kind=carry-forward`}>Financial adjustments CSV</a></section>}
           <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-2xl border border-black/10 bg-white p-4">
               <div className="text-xs font-semibold uppercase tracking-wide text-black/50">Final approved payroll</div>
