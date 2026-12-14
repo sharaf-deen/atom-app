@@ -14,6 +14,7 @@ type Snapshot = {
   paid_membership_refunds: number
   net_membership_revenue: number
   eligible_operating_expenses: number
+  financial_carry_forward_amount: number
   operating_result_before_payroll: number
   fixed_base_payroll: number
   safety_reserve_amount: number
@@ -133,7 +134,7 @@ export default function StaffPayrollScenarioSimulator({ monthStart, snapshot, ca
     const reserve = clampPercent(Number(reservePercent))
     const variable = clampPercent(Number(variablePercent))
     const netRevenue = round2(revenue - refunds)
-    const operatingResult = round2(netRevenue - expenses)
+    const operatingResult = round2(netRevenue - expenses + snapshot.financial_carry_forward_amount)
     const fixedBases = round2(calculations.reduce((sum, row) => sum + row.fixed_monthly_base, 0))
     const resultAfterBases = round2(operatingResult - fixedBases)
     const reserveAmount = round2(Math.max(0, resultAfterBases) * (reserve / 100))
@@ -151,7 +152,7 @@ export default function StaffPayrollScenarioSimulator({ monthStart, snapshot, ca
     const payrollRatio = netRevenue > 0 ? (payrollTotal / netRevenue) * 100 : payrollTotal > 0 ? Infinity : 0
     const weightedHourValue = allocation.totalWeight > 0 ? Math.round((allocation.allocated / allocation.totalWeight) * 10000) / 10000 : 0
     return { revenue, refunds, expenses, reserve, variable, netRevenue, operatingResult, fixedBases, resultAfterBases, reserveAmount, committedBonuses, variablePool: allocation.allocated, totalWeight: allocation.totalWeight, weightedHourValue, rows, payrollTotal, resultAfterPayroll, payrollRatio }
-  }, [membershipRevenue, paidRefunds, operatingExpenses, reservePercent, variablePercent, calculations])
+  }, [membershipRevenue, paidRefunds, operatingExpenses, snapshot.financial_carry_forward_amount, reservePercent, variablePercent, calculations])
 
   const hybrid = React.useMemo(() => {
     const revenue = Math.max(0, Number(membershipRevenue) || 0)
@@ -162,7 +163,7 @@ export default function StaffPayrollScenarioSimulator({ monthStart, snapshot, ca
     const reserve = clampPercent(Number(hybridReservePercent))
     const variable = clampPercent(Number(hybridVariablePercent))
     const netRevenue = round2(revenue - refunds)
-    const operatingResult = round2(netRevenue - expenses)
+    const operatingResult = round2(netRevenue - expenses + snapshot.financial_carry_forward_amount)
     const fixedBases = round2(calculations.reduce((sum, row) => sum + row.fixed_monthly_base, 0))
     const committedBonuses = round2(calculations.reduce((sum, row) => sum + row.manual_bonus, 0))
 
@@ -244,7 +245,7 @@ export default function StaffPayrollScenarioSimulator({ monthStart, snapshot, ca
       resultAfterPayroll,
       payrollRatio,
     }
-  }, [membershipRevenue, paidRefunds, operatingExpenses, hybridCoachRate, hybridHeadCoachRate, hybridReservePercent, hybridVariablePercent, calculations, taskLogs])
+  }, [membershipRevenue, paidRefunds, operatingExpenses, snapshot.financial_carry_forward_amount, hybridCoachRate, hybridHeadCoachRate, hybridReservePercent, hybridVariablePercent, calculations, taskLogs])
 
   const alerts = React.useMemo(() => {
     const result: Array<{ tone: 'warning' | 'danger'; text: string }> = []
@@ -293,7 +294,7 @@ export default function StaffPayrollScenarioSimulator({ monthStart, snapshot, ca
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Metric label="Operating result before payroll" value={money(hybrid.operatingResult)} sub={`Net revenue ${money(hybrid.netRevenue)}`} />
+        <Metric label="Operating result before payroll" value={money(hybrid.operatingResult)} sub={`Net revenue ${money(hybrid.netRevenue)} · Previous months adjustments ${money(snapshot.financial_carry_forward_amount)}`} />
         <Metric label="Guaranteed coaching" value={money(hybrid.guaranteedCoaching)} sub={`${hybrid.coachSessions.toFixed(2)} coach sessions × ${money(hybrid.coachRate)} + ${hybrid.headCoachSessions.toFixed(2)} Head Coach sessions × ${money(hybrid.headCoachRate)}`} />
         <Metric label="Result after guarantees" value={money(hybrid.resultAfterGuarantees)} sub={`Fixed bases ${money(hybrid.fixedBases)}`} />
         <Metric label="Protected reserve" value={money(hybrid.reserveAmount)} sub={`${pct(hybrid.reserve)} after guarantees`} />
@@ -330,7 +331,7 @@ export default function StaffPayrollScenarioSimulator({ monthStart, snapshot, ca
     {alerts.length ? <section className="space-y-2">{alerts.map((alert, index) => <div key={`${alert.text}-${index}`} className={`rounded-2xl border p-3 text-sm ${alert.tone === 'danger' ? 'border-rose-200 bg-rose-50 text-rose-900' : 'border-amber-200 bg-amber-50 text-amber-950'}`}>{alert.text}</div>)}</section> : <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-900">No budget guardrail is currently triggered by this scenario.</div>}
 
     <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      <Metric label="Operating result before payroll" value={money(scenario.operatingResult)} sub={`Net revenue ${money(scenario.netRevenue)}`} />
+      <Metric label="Operating result before payroll" value={money(scenario.operatingResult)} sub={`Net revenue ${money(scenario.netRevenue)} · Previous months adjustments ${money(snapshot.financial_carry_forward_amount)}`} />
       <Metric label="Fixed monthly bases" value={money(scenario.fixedBases)} sub={`Result after bases ${money(scenario.resultAfterBases)}`} />
       <Metric label="Protected reserve" value={money(scenario.reserveAmount)} sub={`${pct(scenario.reserve)} of positive result after bases`} />
       <Metric label="Variable payroll pool" value={money(scenario.variablePool)} sub={`${pct(scenario.variable)} · ${scenario.totalWeight.toFixed(2)} weighted h`} />
