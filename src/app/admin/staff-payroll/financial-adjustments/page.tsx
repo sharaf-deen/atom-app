@@ -6,7 +6,9 @@ import { redirect } from 'next/navigation'
 import { getSessionUser } from '@/lib/session'
 import { getSupabaseAdminClientCached } from '@/lib/requestCache'
 
-export default async function FinancialAdjustmentsPage() {
+import { reviewEntry, decideEntry } from './actions'
+
+export default async function FinancialAdjustmentsPage({searchParams}: {searchParams?: {result?: string}}) {
   const me = await getSessionUser()
   if (!me) redirect('/login?next=/admin/staff-payroll/financial-adjustments')
   if (me.role !== 'super_admin') return <main className="p-6">Access denied.</main>
@@ -19,7 +21,8 @@ export default async function FinancialAdjustmentsPage() {
   return <main className="mx-auto max-w-5xl space-y-5 p-4">
     <Link href="/admin/staff-payroll" className="text-sm underline">Staff Payroll</Link>
     <h1 className="text-2xl font-bold">Financial Adjustments</h1>
-    <p className="text-sm">Review only. Candidates are not confirmed omissions. Approved payroll and original accounting entries remain unchanged.</p>
+    <p className="text-sm">Candidates are not confirmed omissions. Approved payroll and original accounting entries remain unchanged.</p>
+    {searchParams?.result && <p role="status">{({invalid:'Check required fields.',failed:'Action rejected. Verify source and target month.',reviewed:'Review saved.',approved:'Approved, not applied.',cancelled:'Cancelled.'} as Record<string,string>)[searchParams.result] ?? 'Unknown result'}</p>}
     {candidates.error || register.error ? <p role="alert" className="rounded border p-4">Financial adjustments could not be loaded. Contact the administrator.</p> : <>
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Detected late entries</h2>
@@ -31,6 +34,10 @@ export default async function FinancialAdjustmentsPage() {
           <p>Recorded: {row.recorded_at} · Approval version: {row.approval_version_no}</p>
           <p>{row.potentially_eligible ? 'Needs reconciliation' : 'Excluded payroll category'}</p>
           <p className="break-all text-xs">Source: {row.source_id}</p>
+          {row.potentially_eligible && !(register.data ?? []).some(a=>a.source_kind===row.source_kind && a.source_id===row.source_id && a.original_month===row.original_month && a.status!=='cancelled') && <details><summary>Review</summary><form action={reviewEntry} className="grid gap-2">
+          <input type="hidden" name="kind" value={row.source_kind}/><input type="hidden" name="source" value={row.source_id}/><input type="hidden" name="origin" value={row.original_month}/><input type="hidden" name="amount" value={row.amount}/>
+          <label>Target month <input type="month" name="target" required/></label><label>Reason <textarea name="reason" required minLength={20} maxLength={1500} className="block w-full rounded border p-2"/></label>
+          <label><input type="checkbox" name="confirmed" value="yes" required/> I verified the full amount was omitted and not compensated elsewhere.</label><button className="rounded border p-2">Save pending review</button></form></details>}
         </article>)}
       </section>
       <section className="space-y-3">
@@ -41,6 +48,8 @@ export default async function FinancialAdjustmentsPage() {
           <div className="flex flex-wrap justify-between gap-2"><strong>{row.status}</strong><strong>{money(row.adjustment_amount)}</strong></div>
           <p>{row.original_month} → {row.target_month}</p><p>{row.reason}</p>
           <p className="break-all text-xs">{row.source_kind}: {row.source_id}</p>
+          {row.status==='pending' && <form action={decideEntry} className="grid gap-2"><input type="hidden" name="id" value={row.id}/><input type="hidden" name="decision" value="approve"/><label><input type="checkbox" name="confirmed" value="yes" required/> Confirm reconciliation and target month.</label><button className="rounded border p-2">Approve</button></form>}
+          {['pending','approved'].includes(row.status) && <details><summary>Cancel adjustment</summary><form action={decideEntry} className="grid gap-2"><input type="hidden" name="id" value={row.id}/><input type="hidden" name="decision" value="cancel"/><label>Cancellation reason<textarea name="reason" required minLength={20} maxLength={1500} className="block w-full rounded border p-2"/></label><button className="rounded border p-2">Confirm cancellation</button></form></details>}
         </article>)}
       </section>
     </>}
