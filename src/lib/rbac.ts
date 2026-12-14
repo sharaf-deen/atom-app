@@ -200,6 +200,7 @@ const APP_NAV_BY_ROLE: MenuByRole = {
     { label: 'Payments', href: '/admin/payments', icon: 'file-text' },
     { label: 'Banking', href: '/admin/banking', icon: 'wallet' },
     { label: 'Staff Payroll', href: '/admin/staff-payroll', icon: 'wallet' },
+    { label: 'Financial Adjustments', href: '/admin/staff-payroll/financial-adjustments', icon: 'wallet' },
     { label: 'Membership Refunds', href: '/admin/membership-refunds', icon: 'wallet' },
     { label: 'Membership Renewals', href: '/admin/membership-renewal-requests', icon: 'calendar' },
     { label: 'Membership Upgrade Preview', href: '/admin/membership-upgrades', icon: 'calendar' },
