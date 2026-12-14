@@ -506,12 +506,11 @@ export default async function TrainingUsefulPage() {
           />
         </div>
 
-        {(user.role === 'coach' || user.role === 'head_coach') ? (
+        {coachingRole ? (
           <HomeMemberLookup
             title="Quick member lookup"
             subtitle="Read-only. Search by name or member ID when you need help on the mat."
             canOpenProfile
-            showSensitiveFields={false}
           />
         ) : null}
       </Section>

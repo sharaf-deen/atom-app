@@ -38,10 +38,11 @@ import MemberBasicProfileEditButton from '@/components/member-detail/MemberBasic
 import MemberProgramSection from '@/components/member-detail/MemberProgramSection'
 import MemberLegalConsentsSection from '@/components/member-detail/MemberLegalConsentsSection'
 import { getMemberLegalCompliance } from '@/lib/legalConsentEnforcement'
-import { canManageNotifications as canManageMemberNotifications, hasLifetimeGymAccess } from '@/lib/rbac'
+import { canOpenOtherMemberProfile, COACH_ROLES, hasAnyRole, canManageNotifications as canManageMemberNotifications, hasLifetimeGymAccess } from '@/lib/rbac'
 import { buildSubscriptionFreezeTokenSummary, freezePlanSummaryLabel, toInclusiveFreezeEnd, type SubscriptionFreezeHistoryRow } from '@/lib/subscriptionFreeze'
 
 type ProfileRow = {
+  archived_at?: string | null
   user_id: string
   member_id: string | null
   email: string | null
@@ -782,7 +783,8 @@ export default async function MemberDetailPage({ params }: { params: { id: strin
 
   const STAFF: Role[] = ['reception', 'admin', 'super_admin']
   const canViewMembersList = STAFF.includes(me.role)
-  const canOpenOtherProfiles = canViewMembersList || me.role === 'coach' || me.role === 'head_coach'
+  const canOpenOtherProfiles = canOpenOtherMemberProfile(me.role)
+  const coaching = hasAnyRole(me.role, COACH_ROLES)
   const canManageSubscriptions = ['admin', 'super_admin'].includes(me.role)
   const canCreateSubscription = STAFF.includes(me.role)
   const canResendInvite = STAFF.includes(me.role)
@@ -799,8 +801,8 @@ export default async function MemberDetailPage({ params }: { params: { id: strin
         title="Member"
         subtitle="Access restricted."
         signedInAs={me.email}
-        message="Only Reception / Admin / Super Admin can view other members freely. Coaches and Head coaches can only open read-only member-like profiles from the home lookup."
-        allowed="coach/head_coach (read-only member-like profiles only), reception, admin, super_admin"
+        message="Only Reception / Admin / Super Admin can view other members freely. Coaches, assistant coaches and head coaches can only open read-only member-like profiles from the home lookup."
+        allowed="assistant_coach/coach/head_coach (read-only member-like profiles only), reception, admin, super_admin"
         nextPath={nextPath}
         showBackHome
         showProfile
@@ -810,11 +812,12 @@ export default async function MemberDetailPage({ params }: { params: { id: strin
 
   const { data: profile } = await db
     .from('profiles')
-    .select('user_id, member_id, email, first_name, last_name, phone, role, qr_code, created_at, date_of_birth')
+    .select('user_id, member_id, email, first_name, last_name, phone, role, qr_code, created_at, date_of_birth, archived_at')
     .eq(idIsUuid ? 'user_id' : 'member_id', params.id)
     .maybeSingle<ProfileRow>()
 
   if (!profile) return notFound()
+  if (coaching && me.id !== profile.user_id && profile.archived_at) return notFound()
 
   let legalCompliance = {
     complete: false,
@@ -863,7 +866,7 @@ export default async function MemberDetailPage({ params }: { params: { id: strin
 
   const isSelf = me.id === profile.user_id
   const canDeleteUser = me.role === 'super_admin' && !isSelf && !isFamilyManagedMember
-  const isCoachViewingOtherMember = (me.role === 'coach' || me.role === 'head_coach') && !isSelf
+  const isCoachViewingOtherMember = coaching && !isSelf
   const receptionDeskView = me.role === 'reception' && !isSelf
 
   if (!canOpenOtherProfiles && !isSelf) {
@@ -926,12 +929,14 @@ export default async function MemberDetailPage({ params }: { params: { id: strin
 
   const { data: subsData } = await db
     .from('subscriptions')
-    .select('id, plan, subscription_type, status, start_date, end_date, frozen_from, frozen_until, sessions_total, sessions_used, amount, amount_due, payment_method, paid_at')
+    .select(coachSafeView
+      ? 'id, plan, subscription_type, status, start_date, end_date, frozen_from, frozen_until, sessions_total, sessions_used'
+      : 'id, plan, subscription_type, status, start_date, end_date, frozen_from, frozen_until, sessions_total, sessions_used, amount, amount_due, payment_method, paid_at')
     .eq('member_id', profile.user_id)
     .order('paid_at', { ascending: false })
     .limit(500)
 
-  const subs = (subsData ?? []) as SubscriptionRow[]
+  const subs = (subsData ?? []) as unknown as SubscriptionRow[]
   const today = cairoToday()
 
   const subscriptionIds = subs.map((s) => s.id)

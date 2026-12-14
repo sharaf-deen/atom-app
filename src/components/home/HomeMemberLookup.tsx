@@ -5,28 +5,14 @@ import Button from '@/components/ui/Button'
 import Input from '@/components/ui/Input'
 import InlineAlert from '@/components/ui/InlineAlert'
 
-type Role =
-  | 'member'
-  | 'champion'
-  | 'vip'
-  | 'assistant_coach'
-  | 'coach'
-  | 'head_coach'
-  | 'reception'
-  | 'admin'
-  | 'super_admin'
-
 type MemberRow = {
   user_id: string
-  email: string | null
   first_name: string | null
   last_name: string | null
-  phone: string | null
-  role: Role | null
-  created_at: string | null
   member_id: string | null
-  date_of_birth: string | null
-  is_active?: boolean | null
+  created_at: string | null
+  age: number | null
+  is_active: boolean | null
 }
 
 function fmtDate(d?: string | null) {
@@ -38,29 +24,6 @@ function fmtDate(d?: string | null) {
     month: 'short',
     day: '2-digit',
   }).format(date)
-}
-
-function ageYears(dob?: string | null) {
-  if (!dob) return null
-  const dateOnly = dob.length === 10 ? dob : dob.slice(0, 10)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOnly)) return null
-  const [y, m, d] = dateOnly.split('-').map(Number)
-  const born = new Date(Date.UTC(y, m - 1, d))
-  if (Number.isNaN(born.getTime())) return null
-
-  const now = new Date()
-  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-  let age = today.getUTCFullYear() - born.getUTCFullYear()
-  const mm = today.getUTCMonth() - born.getUTCMonth()
-  if (mm < 0 || (mm === 0 && today.getUTCDate() < born.getUTCDate())) age--
-  if (age < 0) return null
-  return age
-}
-
-function ageGroup(dob?: string | null) {
-  const age = ageYears(dob)
-  if (age === null) return null
-  return age < 17 ? 'Kid' : 'Adult'
 }
 
 function StatusBadge({ active }: { active?: boolean | null }) {
@@ -87,11 +50,9 @@ function StatusBadge({ active }: { active?: boolean | null }) {
   )
 }
 
-function AgeBadge({ dob }: { dob?: string | null }) {
-  const group = ageGroup(dob)
-  const age = ageYears(dob)
-  if (!group || age === null) return null
-
+function AgeBadge({ age }: { age: number | null }) {
+  if (age == null) return null
+  const group = age < 17 ? 'Kid' : 'Adult'
   const tone = group === 'Kid'
     ? 'border-sky-200 bg-sky-50 text-sky-700'
     : 'border-violet-200 bg-violet-50 text-violet-700'
@@ -105,16 +66,15 @@ function AgeBadge({ dob }: { dob?: string | null }) {
 
 export default function HomeMemberLookup({
   title = 'Quick member lookup',
-  subtitle: _subtitle = 'Search a member by name, member ID or phone.',
+  subtitle = 'Search by name or ATOM ID.',
   canOpenProfile = false,
-  showSensitiveFields = true,
 }: {
   title?: string
   subtitle?: string
   canOpenProfile?: boolean
-  showSensitiveFields?: boolean
 }) {
   const [q, setQ] = useState('')
+  const [more,setMore] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [hasSearched, setHasSearched] = useState(false)
@@ -127,11 +87,12 @@ export default function HomeMemberLookup({
 
   const helperText = useMemo(() => {
     if (loading) return 'Searching…'
-    if (!hasSearched) return 'Tip: this lookup is made for fast checks on mobile.'
+    if (!hasSearched) return 'Enter at least two letters or an ID such as 0511.'
     if (error) return ''
     if (!items.length) return 'No members found.'
+    if (more) return 'Showing the first 10 matches. Add a surname or use the ATOM ID.'
     return `${items.length} result${items.length > 1 ? 's' : ''} shown.`
-  }, [error, hasSearched, items.length, loading])
+  }, [error, hasSearched, items.length, loading, more])
 
   function resetLookup({ keepQuery = false }: { keepQuery?: boolean } = {}) {
     abortRef.current?.abort()
@@ -165,12 +126,13 @@ export default function HomeMemberLookup({
     const requestSeq = requestSeqRef.current + 1
     requestSeqRef.current = requestSeq
 
+    setItems([])
     setLoading(true)
     setError('')
     setHasSearched(true)
 
     try {
-      const r = await fetch(`/api/members/search?q=${encodeURIComponent(query)}&limit=5`, {
+      const r = await fetch(`/api/members/search?q=${encodeURIComponent(query)}&lookup=1`, {
         headers: { Accept: 'application/json' },
         cache: 'no-store',
         signal: controller.signal,
@@ -184,6 +146,7 @@ export default function HomeMemberLookup({
         return
       }
 
+      setMore(Boolean(j.more))
       setItems(Array.isArray(j.items) ? (j.items as MemberRow[]) : [])
     } catch (e: any) {
       if (controller.signal.aborted || requestSeq !== requestSeqRef.current) return
@@ -198,16 +161,17 @@ export default function HomeMemberLookup({
   }
 
   return (
-    <section className="rounded-3xl border border-[hsl(var(--border))] bg-white p-4 shadow-soft sm:p-5">
+    <section id="member-lookup" className="scroll-mt-24 rounded-3xl border border-[hsl(var(--border))] bg-white p-4 shadow-soft sm:p-5">
       <div className="flex flex-col gap-1">
         <h2 className="text-base font-semibold tracking-tight">{title}</h2>
+        <p className="text-sm text-gray-600">{subtitle}</p>
       </div>
 
       <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end">
         <div className="flex-1">
           <Input
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => { resetLookup({keepQuery:true}); setQ(e.target.value) }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault()
@@ -218,7 +182,7 @@ export default function HomeMemberLookup({
                 resetLookup()
               }
             }}
-            placeholder="Search member…"
+            placeholder="Name or ATOM ID" enterKeyHint="search"
             aria-label="Search member"
           />
         </div>
@@ -254,7 +218,7 @@ export default function HomeMemberLookup({
             const name = `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim() || '—'
             return (
               <div
-                key={m.user_id}
+                key={m.user_id ?? m.member_id}
                 className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3 shadow-soft"
               >
                 <div className="flex items-start justify-between gap-3">
@@ -267,28 +231,15 @@ export default function HomeMemberLookup({
 
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <StatusBadge active={m.is_active} />
-                    <AgeBadge dob={m.date_of_birth} />
+                    <AgeBadge age={m.age} />
                   </div>
                 </div>
 
                 <div className="mt-3 grid gap-1 text-[13px]">
-                  {showSensitiveFields ? (
-                    <>
-                      <div className="flex items-start justify-between gap-3">
-                        <span className="text-[11px] font-medium text-[hsl(var(--muted))]">Phone</span>
-                        <span className="min-w-0 text-right font-medium break-words whitespace-normal">{m.phone ?? '—'}</span>
-                      </div>
-                      <div className="flex items-start justify-between gap-3">
-                        <span className="text-[11px] font-medium text-[hsl(var(--muted))]">Email</span>
-                        <span className="min-w-0 text-right font-medium break-words whitespace-normal">{m.email ?? '—'}</span>
-                      </div>
-                    </>
-                  ) : null}
-
-                  <div className="flex items-start justify-between gap-3">
+                  {m.created_at && <div className="flex items-start justify-between gap-3">
                     <span className="text-[11px] font-medium text-[hsl(var(--muted))]">Joined</span>
                     <span className="font-medium">{fmtDate(m.created_at)}</span>
-                  </div>
+                  </div>}
                 </div>
 
                 {canOpenProfile ? (
