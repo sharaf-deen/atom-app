@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import Button from '@/components/ui/Button'
 import ConfirmActionModal from '@/components/ui/ConfirmActionModal'
 import Input from '@/components/ui/Input'
+import { searchFamilies } from '@/lib/familyAccountSearch'
 
 type FamilyMember = {
   user_id: string
@@ -111,6 +112,8 @@ export default function FamilyAccountsManager({
   canManageExceptionalActions?: boolean
 }) {
   const router = useRouter()
+  const [familyFilter, setFamilyFilter] = React.useState('')
+  const visibleFamilies = React.useMemo(() => searchFamilies(families, familyFilter), [families, familyFilter])
   const [familyName, setFamilyName] = React.useState('')
   const [creating, setCreating] = React.useState(false)
   const [editingFamilyId, setEditingFamilyId] = React.useState<string | null>(null)
@@ -198,6 +201,7 @@ export default function FamilyAccountsManager({
       }
 
       setFamilyName('')
+      setFamilyFilter('')
       setMessage(`${name} created.`)
       router.refresh()
     } catch (cause: any) {
@@ -712,6 +716,37 @@ export default function FamilyAccountsManager({
 
   return (
     <div className="space-y-5">
+      <section role="search" aria-label="Family accounts" className="rounded-2xl border bg-white p-4 shadow-soft">
+        <div className="flex items-end gap-2">
+          <div className="min-w-0 flex-1">
+            <Input
+              type="search"
+              label="Search families"
+              placeholder="Family, member, guardian or ATOM ID"
+              value={familyFilter}
+              onChange={event => setFamilyFilter(event.target.value)}
+              onKeyDown={event => { if (event.key === 'Escape') setFamilyFilter('') }}
+              autoComplete="off"
+              enterKeyHint="search"
+              maxLength={120}
+              className="text-base"
+              aria-controls="family-results"
+              aria-describedby="family-count"
+            />
+          </div>
+          {familyFilter && (
+            <Button type="button" variant="outline" onClick={() => setFamilyFilter('')}>Clear</Button>
+          )}
+        </div>
+        <p id="family-count" role="status" className="mt-2 text-sm text-[hsl(var(--muted))]">
+          {familyFilter.trim()
+            ? visibleFamilies.length
+              ? `${visibleFamilies.length} of ${families.length} families shown`
+              : 'No matching families. Try a surname or a short ID such as 0511.'
+            : 'Search by family name, member, guardian or ID (e.g. 0511).'}
+        </p>
+      </section>
+
       {canCreateFamily ? (
         <form
           onSubmit={createFamily}
@@ -751,8 +786,8 @@ export default function FamilyAccountsManager({
         </div>
       ) : null}
 
-      <div className="space-y-4">
-        {families.map((family) => {
+      <div id="family-results" className="space-y-4">
+        {visibleFamilies.map((family) => {
           const searchOpen = openSearchFamilyId === family.id
           const parentOpen = openParentFamilyId === family.id
           const newMemberOpen = openNewMemberFamilyId === family.id
