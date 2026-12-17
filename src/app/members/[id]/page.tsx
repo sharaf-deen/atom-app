@@ -37,6 +37,7 @@ import MemberNotifyButton from '@/components/member-detail/MemberNotifyButton'
 import MemberBasicProfileEditButton from '@/components/member-detail/MemberBasicProfileEditButton'
 import MemberProgramSection from '@/components/member-detail/MemberProgramSection'
 import MemberLegalConsentsSection from '@/components/member-detail/MemberLegalConsentsSection'
+import MemberScanRewardProgress from '@/components/MemberScanRewardProgress'
 import { getMemberLegalCompliance } from '@/lib/legalConsentEnforcement'
 import { canOpenOtherMemberProfile, COACH_ROLES, hasAnyRole, canManageNotifications as canManageMemberNotifications, hasLifetimeGymAccess } from '@/lib/rbac'
 import { buildSubscriptionFreezeTokenSummary, freezePlanSummaryLabel, toInclusiveFreezeEnd, type SubscriptionFreezeHistoryRow } from '@/lib/subscriptionFreeze'
@@ -1574,6 +1575,10 @@ export default async function MemberDetailPage({ params }: { params: { id: strin
             age={age}
             nextPath={nextPath}
           />
+        ) : null}
+
+        {me.role === 'super_admin' && profile.role === 'member' && !profile.archived_at ? (
+          <MemberScanRewardProgress memberId={profile.user_id} />
         ) : null}
 
         <Surface className="p-4 sm:p-5">
