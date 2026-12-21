@@ -2,6 +2,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
+import { cairoTodayDateOnly } from '@/lib/cairoTime'
 import { getSupabaseAdminKey } from '@/lib/supabaseAdmin'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
@@ -244,7 +245,7 @@ export async function POST(req: NextRequest) {
     const lastName = sanitizeProspectText(body?.last_name, 80)
     const trialDate = dateOnlyOrNull(body?.trial_date)
     if (!firstName) return json({ ok: false, error: 'VISITOR_FIRST_NAME_REQUIRED' }, 400)
-    if (!trialDate) return json({ ok: false, error: 'INVALID_TRIAL_DATE' }, 400)
+    if (!trialDate || trialDate > cairoTodayDateOnly()) return json({ ok: false, error: 'INVALID_TRIAL_DATE' }, 400)
 
     const { data: latestSubmission, error: submissionError } = await admin
       .from('prospect_submissions')

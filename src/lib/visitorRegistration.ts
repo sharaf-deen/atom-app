@@ -1,13 +1,13 @@
 import { addDaysDateOnly, cairoLocalToUTC, cairoTodayDateOnly } from './cairoTime'
 
-// Only desk registrations for today represent arrivals. Prospects can book
-// remotely, including on the day of a class, and use a separate booking flow.
+// For a backdated visit we know the day, not the arrival time.
 export function visitorRegistration(trialDate: string, now = new Date()) {
-  if (trialDate !== cairoTodayDateOnly(now)) return { status: 'booked' } as const
+  const today = cairoTodayDateOnly(now)
+  if (trialDate > today) throw new Error('FUTURE_TRIAL_USE_PROSPECTS')
   const reminder = cairoLocalToUTC({dateOnly: addDaysDateOnly(trialDate, 7), hour: 12})
   return {
     status: 'attended',
-    trial_attended_at: now.toISOString(),
+    trial_attended_at: trialDate === today ? now.toISOString() : null,
     free_trial_used: true,
     follow_up_due_at: reminder.toISOString(),
   } as const

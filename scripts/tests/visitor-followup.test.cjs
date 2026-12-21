@@ -36,12 +36,6 @@ test('no sales reminders for closed, subscribed or opted-out visitors',()=>{
     for(const key of ['today','overdue','attended','unassigned']) assert.equal(matches(row,key),false)
   }
 })
-test('past bookings need an attendance check, not an assumed visit',()=>{
-  const booking={status:'booked',trial_date:'2026-12-20'}
-  assert.equal(matches(booking,'missed'),true)
-  assert.equal(matches(booking,'attended'),false)
-  assert.equal(matches({...booking,trial_date:today},'missed'),false)
-})
 test('Egyptian and international WhatsApp numbers',()=>{
   assert.equal(visitorPhone('010 1234 5678'),'201012345678')
   assert.equal(visitorPhone('0033 612345678'),'33612345678')
@@ -85,7 +79,7 @@ test('Visitors protects private searches, controls and server actions by role', 
     })
     const html = renderToStaticMarkup(await page.default({searchParams:{q:'Sample',attended:'1'}}))
     for(const label of ['Search','Save visitor','Create member']) assert.ok(html.includes(label),label)
-    assert.doesNotMatch(html,/Mark attended/)
+    assert.doesNotMatch(html,/Mark attended|Booked|Check in booking|Past bookings/)
     if(role==='super_admin'){
       assert.match(html,/privatecontent/)
       assert.match(html,/Follow-up queues/)
@@ -151,6 +145,8 @@ test('on-site registration records one free trial and a Cairo day-seven follow-u
   assert.equal(visit.free_trial_used,true)
   assert.equal(due(visit),'2026-12-28')
   assert.equal(matches(visit,'attended'),true)
-  for(const date of ['2026-12-20','2026-12-22']) assert.deepEqual(visitorRegistration(date,now),{status:'booked'})
+  assert.throws(()=>visitorRegistration('2026-12-22',now),/FUTURE_TRIAL/)
+  assert.equal(visitorRegistration('2026-12-20',now).trial_attended_at,null)
+  assert.equal(visitorRegistration('2026-12-20',now).status,'attended')
   assert.equal(due(visitorRegistration('2026-04-20',new Date('2026-04-20T21:59:00Z'))),'2026-04-27')
 })

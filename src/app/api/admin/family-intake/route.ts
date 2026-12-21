@@ -179,7 +179,7 @@ export async function POST(req: Request) {
         throw new Error(`CHILD_${index + 1}_INVALID_DOB`)
       }
     }
-    if (mode === 'visitor' && !isDateOnly(trialDate)) throw new Error(`CHILD_${index + 1}_INVALID_TRIAL_DATE`)
+    if (mode === 'visitor' && (!isDateOnly(trialDate) || trialDate > cairoTodayDateOnly())) throw new Error(`CHILD_${index + 1}_INVALID_TRIAL_DATE`)
     if (mode === 'existing_visitor' && !UUID_RE.test(visitorTrialId)) throw new Error(`CHILD_${index + 1}_VISITOR_REQUIRED`)
     if (mode === 'existing_member' && !UUID_RE.test(memberId)) throw new Error(`CHILD_${index + 1}_MEMBER_REQUIRED`)
 

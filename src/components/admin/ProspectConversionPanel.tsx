@@ -1,5 +1,6 @@
 'use client'
 
+import { cairoTodayDateOnly } from '@/lib/cairoTime'
 import { useEffect, useMemo, useState } from 'react'
 import type { ProspectRow, ProspectSubmissionRow } from '@/app/admin/prospects/page'
 import LegalConsentCapture, { type LegalConsentPayload } from '@/components/legal/LegalConsentCapture'
@@ -28,12 +29,6 @@ function splitName(fullName: string) {
   }
 }
 
-function todayDateOnly() {
-  const now = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-}
-
 async function readJson(response: Response) {
   const data = await response.json().catch(() => null)
   return data && typeof data === 'object' ? data : {}
@@ -49,7 +44,7 @@ export default function ProspectConversionPanel({ prospect, latestSubmission }: 
   const [visitor, setVisitor] = useState({
     first_name: names.first,
     last_name: names.last,
-    trial_date: todayDateOnly(),
+    trial_date: cairoTodayDateOnly(),
   })
   const [member, setMember] = useState<MemberCreateForm>({
     email: prospect.email ?? '',
@@ -256,8 +251,8 @@ export default function ProspectConversionPanel({ prospect, latestSubmission }: 
           <label className="text-sm font-medium">Last name
             <input value={visitor.last_name} onChange={(e) => setVisitor((v) => ({ ...v, last_name: e.target.value }))} className="mt-1 w-full rounded-xl border px-3 py-2" />
           </label>
-          <label className="text-sm font-medium">Trial date *
-            <input type="date" value={visitor.trial_date} onChange={(e) => setVisitor((v) => ({ ...v, trial_date: e.target.value }))} className="mt-1 w-full rounded-xl border px-3 py-2" />
+          <label className="text-sm font-medium">Visit date (records attendance) *
+            <input type="date" max={cairoTodayDateOnly()} value={visitor.trial_date} onChange={(e) => setVisitor((v) => ({ ...v, trial_date: e.target.value }))} className="mt-1 w-full rounded-xl border px-3 py-2" />
           </label>
           <div className="flex items-end">
             <button type="button" disabled={busy === 'visitor' || !visitor.first_name.trim() || !visitor.trial_date} onClick={() => void convertVisitor()} className="w-full rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
