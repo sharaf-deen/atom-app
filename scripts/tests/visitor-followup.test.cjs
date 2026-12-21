@@ -48,3 +48,53 @@ test('Egyptian and international WhatsApp numbers',()=>{
   assert.equal(visitorPhone('+20 10 12345678'),'201012345678')
   assert.equal(visitorPhone(null),'')
 })
+
+test('desk staff can process visitors but only super admins can manage follow-ups',()=>{
+  const { APP_ROLES, canAccessVisitorTrials, canManageVisitorFollowup } = read('rbac')
+  assert.deepEqual(APP_ROLES.filter(canAccessVisitorTrials).sort(), ['admin','reception','super_admin'])
+  assert.deepEqual(APP_ROLES.filter(canManageVisitorFollowup), ['super_admin'])
+  assert.equal(canManageVisitorFollowup(null),false)
+})
+
+test('Visitors protects private searches, controls and server actions by role', async()=>{
+  const React = require('react')
+  const {renderToStaticMarkup} = require('react-dom/server')
+  const source = fs.readFileSync(require.resolve('../../src/app/admin/visitors/page.tsx'),'utf8')
+  const js = ts.transpileModule(source+'\nexport {recordFollowup,closeVisitorAction}',{compilerOptions:{
+    jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020
+  }}).outputText
+  const wrapper = ({children,label,subtitle})=>React.createElement('div',null,label,subtitle,children)
+  const ui = new Proxy({__esModule:true},{get:(obj,key)=>obj[key] || wrapper})
+  for(const role of ['admin','reception','super_admin']) {
+    const page = {}
+    const reads = []
+    const admin = {from(table){
+      reads.push(table)
+      const row = {id:'1',first_name:'Sample',status:'booked',trial_date:'2026-12-01',
+        latest_note:'privatecontent',revision:'a',source_key:'walk_in'}
+      const query = {data:table.endsWith('_queue')?[row]:[], select(){return this},eq(){return this},
+        is(){return this},order(){return this},in(){return this},range(){return this}}
+      return query
+    }}
+    new Function('exports','require',js)(page,name=>{
+      if(name==='react/jsx-runtime') return require(name)
+      if(name==='next/navigation') return {redirect:()=>{throw Error('redirected')}}
+      if(name==='@/lib/requestCache') return {getSessionUserCached:()=>({role,id:'user'}),getSupabaseAdminClientCached:()=>admin}
+      if(name.startsWith('@/lib/')) return read(name.slice(6))
+      return ui
+    })
+    const html = renderToStaticMarkup(await page.default({searchParams:{q:'Sample',attended:'1'}}))
+    for(const label of ['Search','Save visitor','Mark attended','Create member']) assert.ok(html.includes(label),label)
+    if(role==='super_admin'){
+      assert.match(html,/privatecontent/)
+      assert.match(html,/Follow-up queues/)
+      assert.ok(reads.includes('visitor_followup_events'))
+      continue
+    }
+    assert.doesNotMatch(html,/privatecontent|Follow.up|Overdue|Unassigned|Close|Activity history/i)
+    const hidden = await page.default({searchParams:{q:'privatecontent',queue:'overdue',state:'followed_up'}})
+    assert.doesNotMatch(renderToStaticMarkup(hidden),/Sample/)
+    for(const action of [page.recordFollowup,page.closeVisitorAction]) await assert.rejects(action(null),/redirected/)
+    assert.deepEqual(reads,['visitor_desk_queue','visitor_desk_queue'])
+  }
+})

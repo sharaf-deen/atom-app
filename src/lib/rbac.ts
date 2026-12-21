@@ -413,6 +413,10 @@ export function canAccessStaffPayroll(role: Role | null | undefined) {
   return hasAnyRole(role, FINANCE_ROLES)
 }
 
+export function canManageVisitorFollowup(role: Role | null | undefined) {
+  return role === 'super_admin'
+}
+
 export function canAccessVisitorTrials(role: Role | null | undefined) {
   return hasAnyRole(role, FRONT_DESK_ROLES)
 }
@@ -674,7 +678,7 @@ const CAPABILITY_BLUEPRINTS: CapabilityBlueprint[] = [
     key: 'visitor_trials',
     category: 'Front desk',
     label: 'Visitor trials',
-    description: 'Track free trial visitors, follow-up due cases, and member conversions.',
+    description: 'Register trial visitors, mark attendance and convert visitors to members.',
     href: '/admin/visitors',
     check: (role) => canAccessVisitorTrials(role),
   },

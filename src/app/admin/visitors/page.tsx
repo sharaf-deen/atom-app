@@ -17,7 +17,7 @@ import InlineAlert from '@/components/ui/InlineAlert'
 import { cairoTodayDateOnly, formatDateTimeInCairo } from '@/lib/cairoTime'
 import { isISODateOnly, normalizeEmail, sanitizePhone, sanitizeSearch, sanitizeText } from '@/lib/inputGuard'
 import { getSessionUserCached, getSupabaseAdminClientCached } from '@/lib/requestCache'
-import { canAccessVisitorTrials } from '@/lib/rbac'
+import { canAccessVisitorTrials, canManageVisitorFollowup } from '@/lib/rbac'
 
 type TrialSource = 'walk_in' | 'instagram' | 'website' | 'referral' | 'whatsapp' | 'other'
 type TrialStoredStatus = 'new' | 'booked' | 'attended' | 'followed_up' | 'closed'
@@ -334,7 +334,7 @@ async function markAttendedAction(formData: FormData) {
 async function recordFollowup(form: FormData) {
   'use server'
   const me = await getSessionUserCached()
-  if (!me || !canAccessVisitorTrials(me.role)) redirect('/admin/visitors')
+  if (!me || !canManageVisitorFollowup(me.role)) redirect('/admin/visitors')
   const field = (key: string) => safeStr(form.get(key)).trim()
   const qs = field('return_qs')
   const stage = field('stage')
@@ -358,7 +358,7 @@ async function closeVisitorAction(formData: FormData) {
 
   const me = await getSessionUserCached()
   if (!me) redirect('/login?next=/admin/visitors')
-  if (!canAccessVisitorTrials(me.role)) redirect('/admin/visitors?error=Access%20denied')
+  if (!canManageVisitorFollowup(me.role)) redirect('/admin/visitors?error=Access%20denied')
 
   const returnQS = safeStr(formData.get('return_qs'))
   const id = sanitizeText(formData.get('id'), { max: 80 })
@@ -414,7 +414,7 @@ function FlashBanner({
 }) {
   if (error) return <InlineAlert variant="error">{error}</InlineAlert>
   if (created) return <InlineAlert variant="success">Visitor trial created.</InlineAlert>
-  if (attended) return <InlineAlert variant="success">Visitor marked as attended. A reminder is set for day 7 unless follow-up has stopped.</InlineAlert>
+  if (attended) return <InlineAlert variant="success">Visitor marked as attended.</InlineAlert>
   if (followedUp) return <InlineAlert variant="success">Follow-up saved.</InlineAlert>
   if (closed) return <InlineAlert variant="success">Visitor trial closed.</InlineAlert>
   return null
@@ -443,16 +443,17 @@ export default async function VisitorTrialsPage({
     )
   }
 
+  const manage = canManageVisitorFollowup(me.role)
   const q = sanitizeSearch(typeof searchParams?.q === 'string' ? searchParams.q : '', { max: 80 })
-  const source = parseSourceFilter(typeof searchParams?.source === 'string' ? searchParams.source : 'all')
-  const state = parseStateFilter(typeof searchParams?.state === 'string' ? searchParams.state : 'all')
+  const source = !manage ? 'all' : parseSourceFilter(typeof searchParams?.source === 'string' ? searchParams.source : 'all')
+  const state = !manage ? 'all' : parseStateFilter(typeof searchParams?.state === 'string' ? searchParams.state : 'all')
   const flashError = safeStr(searchParams?.error).trim()
   const flashCreated = safeStr(searchParams?.created).trim() === '1'
   const flashAttended = safeStr(searchParams?.attended).trim() === '1'
-  const flashFollowedUp = safeStr(searchParams?.followed_up).trim() === '1'
-  const flashClosed = safeStr(searchParams?.closed).trim() === '1'
+  const flashFollowedUp = manage && safeStr(searchParams?.followed_up).trim() === '1'
+  const flashClosed = manage && safeStr(searchParams?.closed).trim() === '1'
 
-  const selected = safeStr(searchParams?.queue)
+  const selected = !manage ? 'all' : safeStr(searchParams?.queue)
   const queue = Object.prototype.hasOwnProperty.call(queues,selected) ? selected : 'all'
   const requestedPage = Math.max(1, Math.floor(Number(searchParams?.page) || 1))
   const filters = {
@@ -464,28 +465,28 @@ export default async function VisitorTrialsPage({
   const returnQS = buildQueryString({...filters,page:String(requestedPage)})
   const admin = getSupabaseAdminClientCached()
   const today = cairoTodayDateOnly()
-  const {data: team,error: teamError} = await admin.from('profiles').select('user_id,first_name,last_name')
-    .in('role',['reception','admin','super_admin']).is('archived_at',null).order('first_name')
-  if (teamError) throw new Error('Could not load reception staff')
+  const {data: team,error: teamError} = manage ? await admin.from('profiles').select('user_id,first_name,last_name')
+    .eq('role','super_admin').is('archived_at',null).order('first_name') : {data:[],error:null}
+  if (teamError) throw new Error('Could not load super admins')
   const staff = new Map<string,string>((team || []).map(person =>
     [person.user_id, displayName(person)] as [string,string]))
   const enriched: EnrichedTrial[] = []
   // Load all matching batches before filtering dates, including old trials with a new reminder.
   for (let offset=0; ; offset+=500) {
-    let query = admin.from('visitor_followup_queue').select('*')
+    let query = admin.from(manage ? 'visitor_followup_queue' : 'visitor_desk_queue').select('*')
       .order('trial_date',{ascending:false}).order('id').range(offset,offset+499)
     if (source !== 'all') query = query.eq('source_key',source)
     const {data,error} = await query
-    if (error) throw new Error('Could not load visitor follow-ups')
+    if (error) throw new Error('Could not load visitors')
     const batch = (data || []) as VisitorTrialRow[]
     for (const row of batch) {
       if (row.family_intake_id) {
         row.phone = row.guardian_phone
         row.email = row.guardian_email
       }
-      if (q && ![displayName(row),row.phone,row.email,row.notes,row.latest_note,row.guardian_first_name,row.linked_code]
+      if (q && ![displayName(row),row.phone,row.email,row.notes,manage ? row.latest_note : null,row.guardian_first_name,row.linked_code]
         .some(value=>value?.toLowerCase().includes(q.toLowerCase()))) continue
-      const due = nextContact(row,cairoTodayDateOnly)
+      const due = manage ? nextContact(row,cairoTodayDateOnly) : null
       enriched.push({...row,due,computed_state:computeState(row,due,today),
         linked_profile:row.linked_member_id ? {user_id:row.linked_member_id,member_id:row.linked_code,
           first_name:row.linked_first,last_name:row.linked_last,email:null} : null})
@@ -510,7 +511,7 @@ export default async function VisitorTrialsPage({
   const pageLink = (n:number) => '/admin/visitors?' + buildQueryString({...filters,page:String(n)})
   const history = new Map<string,Touch[]>()
   const ids = visibleRows.filter(row=>row.revision).map(row=>row.id)
-  if (ids.length) {
+  if (manage && ids.length) {
     for(let offset=0; ; offset+=500) {
       const {data,error} = await admin.from('visitor_followup_events').select('*')
         .in('visitor_id',ids).order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499)
@@ -528,7 +529,7 @@ export default async function VisitorTrialsPage({
     <main>
       <PageHeader
         title="Visitors"
-        subtitle="Register trials quickly, see who is coming today, and follow up when needed."
+        subtitle={manage ? 'Register trials quickly, see who is coming today, and follow up when needed.' : 'Register visitors, mark attendance and create members.'}
         right={
           <Button asChild href="#new-visitor">
             New visitor
@@ -545,7 +546,7 @@ export default async function VisitorTrialsPage({
           error={flashError}
         />
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        {manage && <><div className="grid gap-4 sm:grid-cols-3">
           <SummaryCard label="Today" value={String(summary.today)} hint="Trials scheduled for today and still active." />
           <SummaryCard label="Follow-up due" value={String(summary.follow_up_due)} hint="Due today or overdue · Cairo time." />
           <SummaryCard label="Booked" value={String(summary.booked)} hint="Upcoming trial visitors not yet attended." />
@@ -575,7 +576,7 @@ export default async function VisitorTrialsPage({
             <SummaryCard label="Attended" value={String(summary.attended)} hint="Attended without a subscription or due reminder." />
             <SummaryCard label="Converted" value={String(summary.converted)} hint={summary.total ? ((100 * summary.converted / summary.total).toFixed(1) + "% of matching visitors have a subscription.") : "No visitors yet."} />
           </div>
-        </details>
+        </details></>}
       </Section>
 
       <Section className="grid gap-4 xl:grid-cols-[380px_minmax(0,1fr)]">
@@ -610,7 +611,7 @@ export default async function VisitorTrialsPage({
                 placeholder="Goal, age, schedule preference, who referred them, etc."
               />
               <InlineAlert variant="info" compact>
-                One free trial only. Family Intake visitors can be converted directly to family-managed Members; standalone visitors keep the existing kiosk conversion. After attendance, the first reminder is set for day 7. Use Follow up to change it.
+                One free trial only. Family Intake visitors can be converted directly to family-managed Members; standalone visitors keep the existing kiosk conversion.{manage && ' After attendance, the first reminder is set for day 7. Use Follow up to change it.'}
               </InlineAlert>
               <div className="flex flex-wrap gap-2">
                 <Button type="submit">Save visitor</Button>
@@ -626,9 +627,9 @@ export default async function VisitorTrialsPage({
         <div className="space-y-4">
           <Card>
             <CardContent>
-              <form method="get" action="/admin/visitors" className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_180px_180px_auto]">
-                <input type="hidden" name="queue" value={queue}/>
-                <Input name="q" label="Search" defaultValue={q} placeholder="Name, phone, email or notes" />
+              <form method="get" action="/admin/visitors" className={manage ? 'grid gap-3 lg:grid-cols-[minmax(0,1fr)_180px_180px_auto]' : 'grid gap-3 sm:grid-cols-[1fr_auto]'}>
+                <Input name="q" label="Search" defaultValue={q} placeholder="Name, phone, email or member ID" />
+                {manage && <><input type="hidden" name="queue" value={queue}/>
                 <Select name="source" label="Source" defaultValue={source}>
                   <option value="all">All sources</option>
                   {SOURCE_OPTIONS.map((option) => (
@@ -639,7 +640,7 @@ export default async function VisitorTrialsPage({
                   {STATE_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>{option.label}</option>
                   ))}
-                </Select>
+                </Select></>}
                 <div className="flex items-end gap-2">
                   <Button type="submit" variant="outline">Apply</Button>
                   <Button asChild variant="ghost" href="/admin/visitors">
@@ -663,8 +664,8 @@ export default async function VisitorTrialsPage({
               const events = history.get(row.id) || []
               const linkedHref = row.linked_member_id ? `/members/${row.linked_member_id}` : ''
               const canMarkAttended = !row.trial_attended_at && !row.linked_member_id && !row.free_trial_used && row.computed_state !== 'closed' && row.computed_state !== 'converted'
-              const canFollowUp = !row.has_subscription && row.status !== 'closed'
-              const canClose = !row.linked_member_id && row.computed_state !== 'closed' && row.computed_state !== 'converted'
+              const canFollowUp = manage && !row.has_subscription && row.status !== 'closed'
+              const canClose = manage && !row.linked_member_id && row.computed_state !== 'closed' && row.computed_state !== 'converted'
               const phoneForLookup = normalizePhoneForLookup(row.phone)
 
               return (
@@ -699,13 +700,13 @@ export default async function VisitorTrialsPage({
                             </div>
                           </div>
 
-                          <div>
+                          {manage && <div>
                             <div className="text-[11px] font-medium uppercase tracking-wide text-[hsl(var(--muted))]">Follow-up</div>
                             <div className="mt-1 space-y-1">
                               <div>Due: <span className="font-medium">{row.due || '—'}</span></div>
                               <div>Last contact: <span className="font-medium">{row.follow_up_sent_at ? formatDateTimeInCairo(row.follow_up_sent_at) : '—'}</span></div>
                             </div>
-                          </div>
+                          </div>}
                         </div>
 
                         {row.notes ? (
@@ -748,7 +749,7 @@ export default async function VisitorTrialsPage({
                               Create member
                             </Button>
                           )
-                        ) : linkedHref ? (
+                        ) : manage && linkedHref ? (
                           <Button asChild href={linkedHref}>
                             Open member
                           </Button>
@@ -774,7 +775,7 @@ export default async function VisitorTrialsPage({
                           </form>
                         ) : null}
 
-                        {phoneForLookup ? (
+                        {manage && phoneForLookup ? (
                           <Link
                             href={`/members?q=${encodeURIComponent(phoneForLookup)}`}
                             className="text-center text-xs text-[hsl(var(--muted))] underline underline-offset-4 hover:text-black"
@@ -784,7 +785,7 @@ export default async function VisitorTrialsPage({
                         ) : null}
                       </div>
                     </div>
-                    <div className="mt-3 border-t pt-3 text-sm">
+                    {manage && <div className="mt-3 border-t pt-3 text-sm">
                       <div className="flex flex-wrap gap-2 font-medium">
                         {canFollowUp && <span>{row.outcome ? outcomes[row.outcome] : row.follow_up_sent_at ? 'Contacted' : 'To contact'}</span>}
                         {row.due && <span className={row.due<=today?'text-red-700':'text-neutral-600'}>
@@ -805,7 +806,7 @@ export default async function VisitorTrialsPage({
                           <p className="whitespace-pre-wrap break-words">{event.note}</p>
                         </div>)}
                       </details>}
-                    </div>
+                    </div>}
                   </CardContent>
                 </Card>
               )
