@@ -8,18 +8,18 @@ type Details = {
 }
 export type Entry = {kind:string; occurred_at:string; data:Details}
 const labels:Record<string,string> = {
-  create:'Nouvelle souscription', renew:'Renouvellement', sale:'Souscription', upgrade:'Upgrade',
-  gift:'Abonnement offert', settle:'Règlement du solde', refund:'Remboursement effectué',
-  cancel:'Abonnement annulé', delete:'Abonnement supprimé', correction:'Paiement corrigé',
-  void:'Paiement supprimé', balance:'Solde corrigé', vip:'Accès VIP accordé',
-  extension:'Prolongation offerte', reverse:'Prolongation retirée', earlyEnd:'Fin anticipée',
+  create:'New membership', renew:'Membership renewal', sale:'Membership sale', upgrade:'Upgrade',
+  gift:'Complimentary membership', settle:'Balance payment', refund:'Refund issued',
+  cancel:'Membership cancelled', delete:'Membership deleted', correction:'Payment corrected',
+  void:'Payment deleted', balance:'Balance adjusted', vip:'VIP access granted',
+  extension:'Complimentary extension', reverse:'Extension reversed', earlyEnd:'Membership ended early',
 }
-const methods:Record<string,string> = {cash:'Espèces',card:'Carte',instapay:'InstaPay',bank_transfer:'Virement'}
-const plans:Record<string,string> = {'1w':'1 semaine','1m':'1 mois','3m':'3 mois','6m':'6 mois','12m':'12 mois',sessions:'Séances'}
+const methods:Record<string,string> = {cash:'Cash',card:'Card',instapay:'InstaPay',bank_transfer:'Bank transfer'}
+const plans:Record<string,string> = {'1w':'1 week','1m':'1 month','3m':'3 months','6m':'6 months','12m':'12 months',sessions:'Sessions'}
 const sales = ['create','renew','sale','upgrade']
-const money = (n:number) => Number(n).toLocaleString('fr-FR',{maximumFractionDigits:2})+' EGP'
-const date = (s?:string) => s ? new Date(s).toLocaleString('fr-FR',{timeZone:'Africa/Cairo',dateStyle:'short',timeStyle:s.length>10?'short':undefined}) : '—'
-const method = (v?:string) => v ? methods[v] || v : 'Non précisé'
+const money = (n:number) => Number(n).toLocaleString('en-GB',{maximumFractionDigits:2})+' EGP'
+const date = (s?:string, dateOnly=false) => s ? new Date(s).toLocaleString('en-GB',{timeZone:'Africa/Cairo',dateStyle:'medium',timeStyle:!dateOnly && s.length>10?'short':undefined}) : '—'
+const method = (v?:string) => v ? methods[v] || v : 'Not specified'
 const clean = (s:string) => s.replace(/[\u0000-\u001f\u007f]/g,' ').trim()
 const escapeHtml = (s:string) => clean(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
 type Rows = [string,string][]
@@ -28,46 +28,46 @@ function render(title:string, headline:string, rows:Rows, member?:string) {
   return {
     subject:clean('ATOM | '+title+' | '+headline).slice(0,200),
     text:[title,headline,...rows.map(([key,v])=>clean(key+' · '+v)),link].join('\n'),
-    html:'<div style="background:#f4f4f5;padding:16px;font:15px Arial;color:#171717"><div style="max-width:560px;margin:auto;background:white;border-radius:16px;overflow:hidden">'+
-      '<div style="background:#111;color:white;padding:22px"><b style="color:#ff992e">ATOM &nbsp; / &nbsp; FINANCES</b><h2>'+escapeHtml(title)+'</h2>'+escapeHtml(headline)+'</div>'+
+    html:'<div lang="en" style="background:#f4f4f5;padding:16px;font:15px Arial;color:#171717"><div style="max-width:560px;margin:auto;background:white;border-radius:16px;overflow:hidden">'+
+      '<div style="background:#111;color:white;padding:22px"><b style="color:#ff992e">ATOM &nbsp; / &nbsp; FINANCE</b><h2>'+escapeHtml(title)+'</h2>'+escapeHtml(headline)+'</div>'+
       '<table style="border-collapse:collapse;width:100%;font-size:14px">'+rows.map(([key,v])=>
         '<tr style="border-bottom:1px solid #eee"><td style="padding:12px;color:#555">'+escapeHtml(key)+'</td><td align="right" style="padding:12px"><b>'+escapeHtml(v)+'</b></td></tr>').join('')+
-      '</table>'+(link?'<p style="padding:16px"><a style="color:#111" href="'+link+'">Voir la fiche du membre →</a></p>':'')+'</div></div>',
+      '</table>'+(link?'<p style="padding:16px"><a style="color:#111" href="'+link+'">View member profile →</a></p>':'')+'</div></div>',
   }
 }
 
 export function alertEmail({kind,occurred_at,data:d}:Entry) {
   const sale = sales.includes(kind)
-  const title = kind==='settle' && d.due>0 ? 'Règlement partiel' : labels[kind]
-  const headline = [d.refund ? '−'+money(d.refund) : d.cash ? '+'+money(d.cash) : 'Aucun encaissement',d.name || d.code].join(' · ')
-  const rows:Rows = [['Enregistré au Caire',date(occurred_at)],['Membre',d.code || '—'],['Programme',d.program || 'Non renseigné']]
-  if(d.plan) rows.push(['Formule',(d.previous ? (plans[d.previous] || d.previous)+' → ' : '')+
-    (plans[d.plan] || d.plan)+(d.sessions ? ' × '+d.sessions : '')],['Période',date(d.start)+' – '+date(d.end)])
-  if(d.days) rows.push(['Jours',String(d.days)])
+  const title = kind==='settle' && d.due>0 ? 'Partial payment' : labels[kind]
+  const headline = [d.refund ? '−'+money(d.refund) : d.cash ? '+'+money(d.cash) : 'No payment collected',d.name || d.code].join(' · ')
+  const rows:Rows = [['Recorded (Cairo time)',date(occurred_at)],['Member ID',d.code || '—'],['Program',d.program || 'Not recorded']]
+  if(d.plan) rows.push(['Plan',(d.previous ? (plans[d.previous] || d.previous)+' → ' : '')+
+    (plans[d.plan] || d.plan)+(d.sessions ? ' × '+d.sessions : '')],['Membership period',date(d.start)+' – '+date(d.end)])
+  if(d.days) rows.push(['Days',String(d.days)])
   if(sale || kind==='gift'){
-    if(d.catalog!=null) rows.push(['Tarif catalogue',money(d.catalog)])
-    if(d.discount!=null) rows.push(['Remise'+(d.promotion?' · '+d.promotion:''),money(d.discount)])
-    else if(d.catalog!=null) rows.push(['Écart sous le tarif catalogue',money(Math.max(0,d.catalog-d.price))])
-    rows.push(['Prix final',money(d.price)])
-    if(d.credit!=null) rows.push(['Crédit transféré',money(d.credit)])
-    if(d.totalPaid>0 && !d.cash) rows.push(['À vérifier','Aucun paiement lié à cette opération'])
+    if(d.catalog!=null) rows.push(['List price',money(d.catalog)])
+    if(d.discount!=null) rows.push(['Discount'+(d.promotion?' · '+d.promotion:''),money(d.discount)])
+    else if(d.catalog!=null) rows.push(['Amount below list price',money(Math.max(0,d.catalog-d.price))])
+    rows.push(['Final price',money(d.price)])
+    if(d.credit!=null) rows.push(['Transferred credit',money(d.credit)])
+    if(d.totalPaid>0 && !d.cash) rows.push(['Review needed','No payment linked to this transaction'])
   }
   if(kind==='correction'||kind==='void'){
-    if(d.oldAmount!=null) rows.push(['Avant',money(d.oldAmount)+' · '+method(d.oldMethod)+' · '+date(d.oldDate)])
-    rows.push([kind==='void'?'Paiement retiré':'Après',money(d.paymentAmount || 0)+' · '+method(d.method)+' · '+date(d.paymentDate)])
+    if(d.oldAmount!=null) rows.push(['Before',money(d.oldAmount)+' · '+method(d.oldMethod)+' · '+date(d.oldDate)])
+    rows.push([kind==='void'?'Removed payment':'After',money(d.paymentAmount || 0)+' · '+method(d.method)+' · '+date(d.paymentDate)])
   }
-  if(d.oldDue!=null) rows.push(['Ancien solde',money(d.oldDue)])
-  if(d.refund) rows.push(['Remboursé',money(d.refund)])
-  else if(sale || kind==='settle'||kind==='gift') rows.push(['Encaissé maintenant',money(d.cash)])
-  if(d.cash || d.refund) rows.push(['Mode',method(d.method)],['Date du mouvement',date(d.paymentDate)])
-  if(kind==='settle') rows.push(['Cumul payé',money(d.totalPaid)])
-  if(d.due!=null && !['delete','cancel','earlyEnd'].includes(kind)) rows.push(['Reste à payer',money(d.due)])
-  rows.push(['Enregistré par',d.operator || 'Non renseigné'])
+  if(d.oldDue!=null) rows.push(['Previous balance',money(d.oldDue)])
+  if(d.refund) rows.push(['Refund amount',money(d.refund)])
+  else if(sale || kind==='settle'||kind==='gift') rows.push(['Collected now',money(d.cash)])
+  if(d.cash || d.refund) rows.push([d.refund?'Refund method':'Payment method',method(d.method)],['Transaction date',date(d.paymentDate)])
+  if(kind==='settle') rows.push(['Total paid',money(d.totalPaid)])
+  if(d.due!=null && !['delete','cancel','earlyEnd'].includes(kind)) rows.push(['Balance due',money(d.due)])
+  rows.push(['Recorded by',d.operator || 'Not recorded'])
   return render(title,headline,rows,d.member)
 }
 
 export function dailyEmail(report:Entry, events:Entry[]) {
-  const rows:Rows=[['Période au Caire',date(report.data.from)+' – '+date(report.data.to)]]
+  const rows:Rows=[['Reporting period (Cairo time)',date(report.data.from)+' – '+date(report.data.to)]]
   const totals=new Map<string,number>(), staff=new Map<string,number>(), modes=new Map<string,number>()
   const add=(map:Map<string,number>,key:string,n:number)=>map.set(key,(map.get(key)||0)+n)
   let sold=0, credit=0, discount=0, gap=0, collected=0, refunds=0, remaining=0, unknown=0
@@ -89,15 +89,15 @@ export function dailyEmail(report:Entry, events:Entry[]) {
     collected+=cash
     refunds+=d.refund
     if(cash) add(modes,method(edit?.method || d.method),cash)
-    if(cash || d.refund) add(staff,d.operator || 'Non renseigné',cash-d.refund)
+    if(cash || d.refund) add(staff,d.operator || 'Not recorded',cash-d.refund)
   }
   for(const k of new Set(['create','renew','upgrade',...totals.keys()])) rows.push([labels[k],String(totals.get(k)||0)])
-  rows.push(['Ventes au prix final',money(sold)],['Crédits réutilisés',money(credit)],['Remises documentées',money(discount)],
-    ['Autres écarts sous le catalogue',money(gap)],['Solde à la souscription',money(remaining)])
-  if(unknown) rows.push(['Tarifs de référence indisponibles',String(unknown)])
+  rows.push(['Sales at final prices',money(sold)],['Credits applied',money(credit)],['Recorded discounts',money(discount)],
+    ['Other reductions from list price',money(gap)],['Balance due at purchase',money(remaining)])
+  if(unknown) rows.push(['Sales without a list price',String(unknown)])
   for(const [k,v] of modes) rows.push([k,money(v)])
-  rows.push(['Total encaissé',money(collected)],['Remboursé',money(refunds)],['Net encaissé',money(collected-refunds)])
+  rows.push(['Total collected',money(collected)],['Refunds',money(refunds)],['Net collected',money(collected-refunds)])
   for(const [k,v] of staff) rows.push(['Net · '+k,money(v)])
-  rows.push(['Base du rapport','Opérations enregistrées sur la période, règlements antérieurs inclus lors de leur saisie.'])
-  return render('Rapport abonnements · '+date(report.data.to).split(' ')[0],money(collected-refunds)+' nets',rows)
+  rows.push(['Reporting basis','Payments are counted when recorded, including payments for earlier sales.'])
+  return render('Daily membership report · '+date(report.data.to,true),money(collected-refunds)+' net',rows)
 }

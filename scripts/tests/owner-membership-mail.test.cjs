@@ -12,20 +12,19 @@ const lib=compile('lib/ownerMembershipMail',{})
 const sample=(kind,x)=>({kind,occurred_at:'2026-12-21T17:00:00Z',data:{cash:0,refund:0,operator:'Admin',...x}})
 const sale=sample('create',{name:'<Test>',price:4500,cash:3000,due:1500,catalog:5250,receipt:'a',method:'cash'})
 const report=sample('daily',{from:'2026-12-20T21:00:00Z',to:'2026-12-21T21:00:00Z'})
-const norm=s=>s.replace(/[\u202f\u00a0]/g,'')
 test('partial payment separates the sale, receipt and balance and escapes names',()=>{
  const mail=lib.alertEmail(sale)
  assert.match(mail.html,/&lt;Test&gt;/)
- assert.match(norm(mail.text),/Reste à payer · 1500 EGP/)
- assert.match(norm(mail.text),/catalogue · 750 EGP/)
+ assert.match(mail.text,/Balance due · 1,500 EGP/)
+ assert.match(mail.text,/Amount below list price · 750 EGP/)
  assert.match(mail.text,/19:00/)
 })
 test('Cairo close excludes credit and cancelled amounts and reclassifies corrected receipts',()=>{
  const mail=lib.dailyEmail(report,[sale,sample('settle',{cash:1500,method:'card'}),sample('cancel',{}),
    sample('upgrade',{cash:3500,credit:2500,price:6000,method:'instapay'}),sample('refund',{refund:200}),
    sample('correction',{receipt:'a',paymentAmount:3000,method:'card'})])
- const text=norm(mail.text)
- for(const line of ['23:00','Total encaissé · 8000','Net encaissé · 7800','Carte · 4500','Net · Admin · 7800','Ventes au prix final · 10500']) assert.ok(text.includes(line),line)
+ const text=mail.text
+ for(const line of ['23:00','Total collected · 8,000','Net collected · 7,800','Card · 4,500','Net · Admin · 7,800','Sales at final prices · 10,500']) assert.ok(text.includes(line),line)
 })
 test('worker refuses unauthenticated input and retries only with the same provider key and recipient',async()=>{
  const writes=[],sent=[]
@@ -48,4 +47,16 @@ test('worker refuses unauthenticated input and retries only with the same provid
  assert.deepEqual(JSON.parse(sent[0].body).to,['coachsharafdeen@gmail.com'])
  assert.equal(sent[0].headers['Idempotency-Key'],sent[1].headers['Idempotency-Key'])
  }finally{global.fetch=old;process.env=env}
+})
+
+test('English email subjects, body and profile link use Cairo dates throughout the year',()=>{
+ const mail=lib.alertEmail(sample('settle',{member:'a'.repeat(36),name:'Sam',due:10,cash:1250.25,method:'cash'}))
+ assert.equal(mail.subject,'ATOM | Partial payment | +1,250.25 EGP · Sam')
+ assert.match(mail.html,/View member profile/)
+ assert.match(mail.text,/Payment method · Cash/)
+ const daily=lib.dailyEmail(report,[sale])
+ assert.equal(daily.subject,'ATOM | Daily membership report · 21 Dec 2026 | 3,000 EGP net')
+ const summer=lib.dailyEmail(sample('daily',{from:'2026-07-31T20:00:00Z',to:'2026-08-01T20:00:00Z'}),[])
+ assert.match(summer.text,/1 Aug 2026, 23:00/)
+ assert.match(summer.html,/Reporting period \(Cairo time\)/)
 })
