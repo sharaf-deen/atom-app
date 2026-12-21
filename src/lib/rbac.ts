@@ -678,7 +678,7 @@ const CAPABILITY_BLUEPRINTS: CapabilityBlueprint[] = [
     key: 'visitor_trials',
     category: 'Front desk',
     label: 'Visitor trials',
-    description: 'Register trial visitors, mark attendance and convert visitors to members.',
+    description: 'Register trial visitors and convert them to members.',
     href: '/admin/visitors',
     check: (role) => canAccessVisitorTrials(role),
   },

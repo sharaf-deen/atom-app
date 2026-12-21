@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
+import { visitorRegistration } from '@/lib/visitorRegistration'
 import VisitorActions from './VisitorActions'
 import { channels, outcomes, queues, dueTime, matchesQueue, nextContact, type Followup, type Touch } from '@/lib/visitorFollowup'
 import Link from 'next/link'
@@ -20,7 +21,7 @@ import { getSessionUserCached, getSupabaseAdminClientCached } from '@/lib/reques
 import { canAccessVisitorTrials, canManageVisitorFollowup } from '@/lib/rbac'
 
 type TrialSource = 'walk_in' | 'instagram' | 'website' | 'referral' | 'whatsapp' | 'other'
-type TrialStoredStatus = 'new' | 'booked' | 'attended' | 'followed_up' | 'closed'
+type TrialStoredStatus = 'attended' | 'followed_up' | 'closed'
 type TrialComputedState = TrialStoredStatus | 'follow_up_due' | 'linked_member' | 'converted'
 type TrialStateFilter = 'all' | TrialComputedState
 
@@ -76,7 +77,6 @@ const SOURCE_OPTIONS: Array<{ value: TrialSource; label: string }> = [
 
 const STATE_OPTIONS: Array<{ value: TrialStateFilter; label: string }> = [
   { value: 'all', label: 'All states' },
-  { value: 'booked', label: 'Booked' },
   { value: 'attended', label: 'Attended' },
   { value: 'follow_up_due', label: 'Follow-up due' },
   { value: 'followed_up', label: 'Followed up' },
@@ -139,10 +139,6 @@ function sourceBadgeClass(source: TrialSource) {
 
 function statusLabel(state: TrialComputedState) {
   switch (state) {
-    case 'new':
-      return 'New'
-    case 'booked':
-      return 'Booked'
     case 'attended':
       return 'Attended'
     case 'follow_up_due':
@@ -162,8 +158,6 @@ function statusLabel(state: TrialComputedState) {
 
 function statusBadgeClass(state: TrialComputedState) {
   switch (state) {
-    case 'booked':
-      return 'border-sky-200 bg-sky-50 text-sky-800'
     case 'attended':
       return 'border-emerald-200 bg-emerald-50 text-emerald-800'
     case 'follow_up_due':
@@ -213,9 +207,7 @@ function computeState(row: VisitorTrialRow, due: string | null, today: string): 
   if (due && due <= today) return 'follow_up_due'
   if (row.status === 'followed_up') return 'followed_up'
   if (row.linked_member_id) return 'linked_member'
-  if (row.free_trial_used || row.status === 'attended' || !!row.trial_attended_at) return 'attended'
-  if (row.status === 'new') return 'new'
-  return 'booked'
+  return 'attended'
 }
 
 async function addVisitorAction(formData: FormData) {
@@ -272,13 +264,15 @@ async function addVisitorAction(formData: FormData) {
     }
   }
 
+  if (trial_date > cairoTodayDateOnly()) redirect(withFlash(returnQS, { error: 'Use Prospects for future trials.' }))
+  const registration = visitorRegistration(trial_date)
   const { error } = await admin.from('visitor_trials').insert({
     first_name,
     last_name: last_name || null,
     phone: phone || null,
     email: email || null,
     source_key,
-    status: 'booked',
+    ...registration,
     trial_date,
     notes: notes || null,
     created_by: me.id,
@@ -286,48 +280,6 @@ async function addVisitorAction(formData: FormData) {
   })
 
   if (error) redirect(withFlash(returnQS, { error: error.message || 'Could not create visitor.' }))
-  redirect(withFlash(returnQS, { created: '1' }))
-}
-
-async function markAttendedAction(formData: FormData) {
-  'use server'
-
-  const me = await getSessionUserCached()
-  if (!me) redirect('/login?next=/admin/visitors')
-  if (!canAccessVisitorTrials(me.role)) redirect('/admin/visitors?error=Access%20denied')
-
-  const returnQS = safeStr(formData.get('return_qs'))
-  const id = sanitizeText(formData.get('id'), { max: 80 })
-  if (!id) redirect(withFlash(returnQS, { error: 'Missing visitor id.' }))
-
-  const now = new Date()
-  const due = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
-  const admin = getSupabaseAdminClientCached()
-  // One-time conditional mutation: repeated or concurrent attendance cannot
-  // overwrite the original attendance timestamp or restart follow-up.
-  const { data: changed, error } = await admin
-    .from('visitor_trials')
-    .update({
-      status: 'attended',
-      trial_attended_at: now.toISOString(),
-      free_trial_used: true,
-      follow_up_due_at: due.toISOString(),
-      updated_by: me.id,
-    })
-    .eq('id', id)
-    .eq('free_trial_used', false)
-    .is('trial_attended_at', null)
-    .is('linked_member_id', null)
-    .in('status', ['new', 'booked'])
-    .select('id')
-    .maybeSingle()
-
-  if (error) redirect(withFlash(returnQS, { error: error.message || 'Could not mark attended.' }))
-  if (!changed) {
-    redirect(withFlash(returnQS, {
-      error: 'VISITOR_TRIAL_ALREADY_USED: this trial was already attended, converted, or is not eligible. Refresh the page.',
-    }))
-  }
   redirect(withFlash(returnQS, { attended: '1' }))
 }
 
@@ -379,7 +331,7 @@ async function closeVisitorAction(formData: FormData) {
     })
     .eq('id', id)
     .is('linked_member_id', null)
-    .in('status', ['new', 'booked', 'attended', 'followed_up'])
+    .in('status', ['attended', 'followed_up'])
     .select('id')
     .maybeSingle()
 
@@ -405,21 +357,18 @@ function SummaryCard({ label, value, hint }: { label: string; value: string; hin
 }
 
 function FlashBanner({
-  created,
   attended,
   followedUp,
   closed,
   error,
 }: {
-  created: boolean
   attended: boolean
   followedUp: boolean
   closed: boolean
   error: string
 }) {
   if (error) return <InlineAlert variant="error">{error}</InlineAlert>
-  if (created) return <InlineAlert variant="success">Visitor trial created.</InlineAlert>
-  if (attended) return <InlineAlert variant="success">Visitor marked as attended.</InlineAlert>
+  if (attended) return <InlineAlert variant="success">Visitor checked in. Free trial recorded.</InlineAlert>
   if (followedUp) return <InlineAlert variant="success">Follow-up saved.</InlineAlert>
   if (closed) return <InlineAlert variant="success">Visitor trial closed.</InlineAlert>
   return null
@@ -453,7 +402,6 @@ export default async function VisitorTrialsPage({
   const source = !manage ? 'all' : parseSourceFilter(typeof searchParams?.source === 'string' ? searchParams.source : 'all')
   const state = !manage ? 'all' : parseStateFilter(typeof searchParams?.state === 'string' ? searchParams.state : 'all')
   const flashError = safeStr(searchParams?.error).trim()
-  const flashCreated = safeStr(searchParams?.created).trim() === '1'
   const flashAttended = safeStr(searchParams?.attended).trim() === '1'
   const flashFollowedUp = manage && safeStr(searchParams?.followed_up).trim() === '1'
   const flashClosed = manage && safeStr(searchParams?.closed).trim() === '1'
@@ -505,14 +453,13 @@ export default async function VisitorTrialsPage({
   }
   const summary = {
     total: enriched.length,
-    today: enriched.filter((row) => row.trial_date === today && row.computed_state !== 'closed' && row.computed_state !== 'converted').length,
-    booked: enriched.filter((row) => row.computed_state === 'booked').length,
-    attended: enriched.filter((row) => row.computed_state === 'attended').length,
+    today: enriched.filter((row) => row.trial_date === today).length,
+    attended: enriched.filter(row=>row.free_trial_used).length,
     follow_up_due: enriched.filter((row) => row.computed_state === 'follow_up_due').length,
     converted: enriched.filter((row) => row.computed_state === 'converted').length,
   }
 
-  const baseRows = enriched.filter(row=>state==='all' || row.computed_state===state)
+  const baseRows = enriched.filter(row=>state==='all' || (state==='attended' ? row.free_trial_used : row.computed_state===state))
   const filtered = baseRows.filter(row=>matchesQueue(row,queue,today,me.id,nowLocal))
   if (queue!=='all') filtered.sort((a,b)=>(dueTime(a,a.due) || '9999').localeCompare(dueTime(b,b.due) || '9999'))
   const pages = Math.max(1,Math.ceil(filtered.length/20))
@@ -539,7 +486,7 @@ export default async function VisitorTrialsPage({
     <main>
       <PageHeader
         title="Visitors"
-        subtitle={manage ? 'Register trials quickly, see who is coming today, and follow up when needed.' : 'Register visitors, mark attendance and create members.'}
+        subtitle={manage ? 'Register visits and follow up after trials.' : 'Register visitors and create members.'}
         right={
           <Button asChild href="#new-visitor">
             New visitor
@@ -549,7 +496,6 @@ export default async function VisitorTrialsPage({
 
       <Section className="space-y-4">
         <FlashBanner
-          created={flashCreated}
           attended={flashAttended}
           followedUp={flashFollowedUp}
           closed={flashClosed}
@@ -557,9 +503,9 @@ export default async function VisitorTrialsPage({
         />
 
         {manage && <><div className="grid gap-4 sm:grid-cols-3">
-          <SummaryCard label="Today" value={String(summary.today)} hint="Trials scheduled for today and still active." />
+          <SummaryCard label="Today" value={String(summary.today)} hint="Visits recorded for today." />
           <SummaryCard label="Follow-up due" value={String(summary.follow_up_due)} hint="Due today or overdue · Cairo time." />
-          <SummaryCard label="Booked" value={String(summary.booked)} hint="Upcoming trial visitors not yet attended." />
+          <SummaryCard label="Attended" value={String(summary.attended)} hint="All recorded visits, including conversions." />
         </div>
 
         <nav aria-label="Follow-up queues" className="flex flex-wrap gap-2">
@@ -581,9 +527,8 @@ export default async function VisitorTrialsPage({
               <span className="text-sm font-medium text-[hsl(var(--muted))]">Show</span>
             </div>
           </summary>
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <SummaryCard label="All visitors" value={String(summary.total)} hint="After search and source filters." />
-            <SummaryCard label="Attended" value={String(summary.attended)} hint="Attended without a subscription or due reminder." />
             <SummaryCard label="Converted" value={String(summary.converted)} hint={summary.total ? ((100 * summary.converted / summary.total).toFixed(1) + "% of matching visitors have a subscription.") : "No visitors yet."} />
           </div>
         </details></>}
@@ -607,7 +552,7 @@ export default async function VisitorTrialsPage({
                 <Input name="email" label="Email" type="email" placeholder="name@example.com" />
               </div>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
-                <Input name="trial_date" type="date" label="Trial date" defaultValue={today} required />
+                <Input name="trial_date" type="date" label="Visit date" max={today} defaultValue={today} required />
                 <Select name="source_key" label="Source" defaultValue="walk_in">
                   {SOURCE_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>{option.label}</option>
@@ -621,7 +566,7 @@ export default async function VisitorTrialsPage({
                 placeholder="Goal, age, schedule preference, who referred them, etc."
               />
               <InlineAlert variant="info" compact>
-                One free trial only. Family Intake visitors can be converted directly to family-managed Members; standalone visitors keep the existing kiosk conversion.{manage && ' After attendance, the first reminder is set for day 7. Edit Next follow-up to change it.'}
+                Saving records the visit and uses the free trial.{manage && ' The first reminder is set for day 7 after check-in. Edit Next follow-up to change it.'}
               </InlineAlert>
               <div className="flex flex-wrap gap-2">
                 <Button type="submit">Save visitor</Button>
@@ -674,7 +619,6 @@ export default async function VisitorTrialsPage({
               const next = dueTime(row,row.due)
               const events = history.get(row.id) || []
               const linkedHref = row.linked_member_id ? `/members/${row.linked_member_id}` : ''
-              const canMarkAttended = !row.trial_attended_at && !row.linked_member_id && !row.free_trial_used && row.computed_state !== 'closed' && row.computed_state !== 'converted'
               const canFollowUp = manage && !row.has_subscription && row.status !== 'closed'
               const canClose = manage && !row.linked_member_id && row.computed_state !== 'closed' && row.computed_state !== 'converted'
               const phoneForLookup = normalizePhoneForLookup(row.phone)
@@ -707,7 +651,7 @@ export default async function VisitorTrialsPage({
                             <div className="text-[11px] font-medium uppercase tracking-wide text-[hsl(var(--muted))]">Trial</div>
                             <div className="mt-1 space-y-1">
                               <div>Date: <span className="font-medium">{row.trial_date || '—'}</span></div>
-                              <div>Attended: <span className="font-medium">{row.trial_attended_at ? formatDateTimeInCairo(row.trial_attended_at) : '—'}</span></div>
+                              <div>Checked in: <span className="font-medium">{row.trial_attended_at ? formatDateTimeInCairo(row.trial_attended_at) : row.trial_date}</span></div>
                             </div>
                           </div>
 
@@ -764,16 +708,6 @@ export default async function VisitorTrialsPage({
                           <Button asChild href={linkedHref}>
                             Open member
                           </Button>
-                        ) : null}
-
-                        {canMarkAttended ? (
-                          <form action={markAttendedAction}>
-                            <input type="hidden" name="return_qs" value={returnQS} />
-                            <input type="hidden" name="id" value={row.id} />
-                            <Button type="submit" variant="outline" className="w-full">
-                              Mark attended
-                            </Button>
-                          </form>
                         ) : null}
 
                         {canClose ? (

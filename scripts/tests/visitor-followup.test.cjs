@@ -5,9 +5,9 @@ const fs = require('node:fs')
 function read(name) {
   const lib = {}
   const source = fs.readFileSync(require.resolve('../../src/lib/'+name+'.ts'),'utf8')
-  new Function('exports',ts.transpileModule(source,{compilerOptions:{
+  new Function('exports','require',ts.transpileModule(source,{compilerOptions:{
     module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020
-  }}).outputText)(lib)
+  }}).outputText)(lib,path=>read(path.replace('./','')))
   return lib
 }
 const { nextContact, matchesQueue, visitorPhone } = read('visitorFollowup')
@@ -35,12 +35,6 @@ test('no sales reminders for closed, subscribed or opted-out visitors',()=>{
     assert.equal(due(row),null)
     for(const key of ['today','overdue','attended','unassigned']) assert.equal(matches(row,key),false)
   }
-})
-test('past bookings need an attendance check, not an assumed visit',()=>{
-  const booking={status:'booked',trial_date:'2026-12-20'}
-  assert.equal(matches(booking,'missed'),true)
-  assert.equal(matches(booking,'attended'),false)
-  assert.equal(matches({...booking,trial_date:today},'missed'),false)
 })
 test('Egyptian and international WhatsApp numbers',()=>{
   assert.equal(visitorPhone('010 1234 5678'),'201012345678')
@@ -84,7 +78,8 @@ test('Visitors protects private searches, controls and server actions by role', 
       return ui
     })
     const html = renderToStaticMarkup(await page.default({searchParams:{q:'Sample',attended:'1'}}))
-    for(const label of ['Search','Save visitor','Mark attended','Create member']) assert.ok(html.includes(label),label)
+    for(const label of ['Search','Save visitor','Create member']) assert.ok(html.includes(label),label)
+    assert.doesNotMatch(html,/Mark attended|Booked|Check in booking|Past bookings/)
     if(role==='super_admin'){
       assert.match(html,/privatecontent/)
       assert.match(html,/Follow-up queues/)
@@ -139,4 +134,19 @@ test('Visitors shares the Prospects preview and only saves the exact draft after
  assert.equal(saved.get('reminder'),'2026-12-23T23:30')
  assert.equal(saved.get('stage'),'awaiting_reply')
  assert.equal(saved.get('channel'),'whatsapp')
+})
+
+test('on-site registration records one free trial and a Cairo day-seven follow-up',()=>{
+  const {visitorRegistration}=read('visitorRegistration')
+  const now=new Date('2026-12-20T22:30:00Z')
+  const visit=visitorRegistration(today,now)
+  assert.equal(visit.status,'attended')
+  assert.equal(visit.trial_attended_at,now.toISOString())
+  assert.equal(visit.free_trial_used,true)
+  assert.equal(due(visit),'2026-12-28')
+  assert.equal(matches(visit,'attended'),true)
+  assert.throws(()=>visitorRegistration('2026-12-22',now),/FUTURE_TRIAL/)
+  assert.equal(visitorRegistration('2026-12-20',now).trial_attended_at,null)
+  assert.equal(visitorRegistration('2026-12-20',now).status,'attended')
+  assert.equal(due(visitorRegistration('2026-04-20',new Date('2026-04-20T21:59:00Z'))),'2026-04-27')
 })

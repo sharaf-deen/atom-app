@@ -49,7 +49,7 @@ export function visitorPhone(raw: string | null) {
 }
 export const queues = {
   all: 'All visitors', overdue: 'Overdue', today: 'Due today', attended: 'Trial completed',
-  interested: 'Interested', awaiting_reply: 'Awaiting reply', missed: 'Check attendance',
+  interested: 'Interested', awaiting_reply: 'Awaiting reply',
   mine: 'Assigned to me', unassigned: 'Unassigned', not_interested: 'Not interested',
 }
 export function dueTime(row: Followup, due:string|null) {
@@ -70,7 +70,6 @@ export function matchesQueue(row: Followup & {due: string | null; trial_date: st
     case 'overdue': return !!row.due && (now ? (dueTime(row,row.due) || '') < now : row.due < today)
     case 'mine': return row.assigned_to === me
     case 'unassigned': return !row.assigned_to
-    case 'missed': return !attended && row.trial_date < today
     case 'attended': return attended
     default: return row.outcome === queue
   }

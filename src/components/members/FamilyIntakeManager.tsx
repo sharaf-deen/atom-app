@@ -1,5 +1,6 @@
 'use client'
 
+import { cairoTodayDateOnly } from '@/lib/cairoTime'
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import Button from '@/components/ui/Button'
@@ -73,10 +74,6 @@ type ChildDraft = {
   selectedLabel: string
 }
 
-function todayDateOnly() {
-  return new Date().toISOString().slice(0, 10)
-}
-
 function newChild(index = 0, mode: 'member' | 'visitor' = 'visitor'): ChildDraft {
   return {
     key: `${Date.now()}-${index}-${Math.random().toString(36).slice(2)}`,
@@ -85,7 +82,7 @@ function newChild(index = 0, mode: 'member' | 'visitor' = 'visitor'): ChildDraft
     lastName: '',
     dateOfBirth: '',
     phone: '',
-    trialDate: todayDateOnly(),
+    trialDate: cairoTodayDateOnly(),
     sourceKey: 'walk_in',
     visitorTrialId: '',
     memberId: '',
@@ -528,7 +525,7 @@ export default function FamilyIntakeManager({ actorRole, initialChildMode = 'vis
                           <label className="text-sm font-medium">Child phone (optional)<Input className="mt-1" value={child.phone} onChange={(event) => updateChild(child.key, { phone: event.target.value })} /></label>
                           {child.mode === 'visitor' ? (
                             <>
-                              <label className="text-sm font-medium">Trial date<Input className="mt-1" type="date" value={child.trialDate} onChange={(event) => updateChild(child.key, { trialDate: event.target.value })} /></label>
+                              <label className="text-sm font-medium">Visit date<Input className="mt-1" type="date" max={cairoTodayDateOnly()} value={child.trialDate} onChange={(event) => updateChild(child.key, { trialDate: event.target.value })} required hint="Saving records the visit and uses the free trial." /></label>
                               <label className="text-sm font-medium">Source
                                 <Select className="mt-1" value={child.sourceKey} onChange={(event) => updateChild(child.key, { sourceKey: event.target.value as SourceKey })}>
                                   {SOURCE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}

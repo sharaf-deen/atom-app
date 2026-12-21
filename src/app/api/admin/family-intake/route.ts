@@ -2,6 +2,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
+import { visitorRegistration } from '@/lib/visitorRegistration'
 import { randomUUID } from 'crypto'
 import { revalidatePath, revalidateTag } from 'next/cache'
 import { NextResponse } from 'next/server'
@@ -178,7 +179,7 @@ export async function POST(req: Request) {
         throw new Error(`CHILD_${index + 1}_INVALID_DOB`)
       }
     }
-    if (mode === 'visitor' && !isDateOnly(trialDate)) throw new Error(`CHILD_${index + 1}_INVALID_TRIAL_DATE`)
+    if (mode === 'visitor' && (!isDateOnly(trialDate) || trialDate > cairoTodayDateOnly())) throw new Error(`CHILD_${index + 1}_INVALID_TRIAL_DATE`)
     if (mode === 'existing_visitor' && !UUID_RE.test(visitorTrialId)) throw new Error(`CHILD_${index + 1}_VISITOR_REQUIRED`)
     if (mode === 'existing_member' && !UUID_RE.test(memberId)) throw new Error(`CHILD_${index + 1}_MEMBER_REQUIRED`)
 
@@ -399,6 +400,7 @@ export async function POST(req: Request) {
     intakeId = String(intake.id)
 
     const createdChildren: any[] = []
+    const intakeTime = new Date()
 
     for (const child of normalizedChildren) {
       if (child.mode === 'visitor') {
@@ -412,7 +414,7 @@ export async function POST(req: Request) {
             date_of_birth: child.dateOfBirth,
             family_intake_id: intakeId,
             source_key: child.sourceKey,
-            status: 'booked',
+            ...visitorRegistration(child.trialDate, intakeTime),
             trial_date: child.trialDate,
             notes: 'Created from Family Intake.',
             created_by: actor.actorId,
