@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
+import { visitorRegistration } from '@/lib/visitorRegistration'
 import VisitorActions from './VisitorActions'
 import { channels, outcomes, queues, dueTime, matchesQueue, nextContact, type Followup, type Touch } from '@/lib/visitorFollowup'
 import Link from 'next/link'
@@ -272,13 +273,14 @@ async function addVisitorAction(formData: FormData) {
     }
   }
 
+  const registration = visitorRegistration(trial_date)
   const { error } = await admin.from('visitor_trials').insert({
     first_name,
     last_name: last_name || null,
     phone: phone || null,
     email: email || null,
     source_key,
-    status: 'booked',
+    ...registration,
     trial_date,
     notes: notes || null,
     created_by: me.id,
@@ -286,10 +288,10 @@ async function addVisitorAction(formData: FormData) {
   })
 
   if (error) redirect(withFlash(returnQS, { error: error.message || 'Could not create visitor.' }))
-  redirect(withFlash(returnQS, { created: '1' }))
+  redirect(withFlash(returnQS, registration.status === 'attended' ? { attended: '1' } : { created: '1' }))
 }
 
-async function markAttendedAction(formData: FormData) {
+async function checkInBookingAction(formData: FormData) {
   'use server'
 
   const me = await getSessionUserCached()
@@ -301,20 +303,18 @@ async function markAttendedAction(formData: FormData) {
   if (!id) redirect(withFlash(returnQS, { error: 'Missing visitor id.' }))
 
   const now = new Date()
-  const due = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
+  const today = cairoTodayDateOnly(now)
   const admin = getSupabaseAdminClientCached()
   // One-time conditional mutation: repeated or concurrent attendance cannot
   // overwrite the original attendance timestamp or restart follow-up.
   const { data: changed, error } = await admin
     .from('visitor_trials')
     .update({
-      status: 'attended',
-      trial_attended_at: now.toISOString(),
-      free_trial_used: true,
-      follow_up_due_at: due.toISOString(),
+      ...visitorRegistration(today, now),
       updated_by: me.id,
     })
     .eq('id', id)
+    .eq('trial_date', today)
     .eq('free_trial_used', false)
     .is('trial_attended_at', null)
     .is('linked_member_id', null)
@@ -322,7 +322,7 @@ async function markAttendedAction(formData: FormData) {
     .select('id')
     .maybeSingle()
 
-  if (error) redirect(withFlash(returnQS, { error: error.message || 'Could not mark attended.' }))
+  if (error) redirect(withFlash(returnQS, { error: error.message || 'Could not check in this booking.' }))
   if (!changed) {
     redirect(withFlash(returnQS, {
       error: 'VISITOR_TRIAL_ALREADY_USED: this trial was already attended, converted, or is not eligible. Refresh the page.',
@@ -418,8 +418,8 @@ function FlashBanner({
   error: string
 }) {
   if (error) return <InlineAlert variant="error">{error}</InlineAlert>
-  if (created) return <InlineAlert variant="success">Visitor trial created.</InlineAlert>
-  if (attended) return <InlineAlert variant="success">Visitor marked as attended.</InlineAlert>
+  if (created) return <InlineAlert variant="success">Trial booking saved.</InlineAlert>
+  if (attended) return <InlineAlert variant="success">Visitor checked in. Free trial recorded.</InlineAlert>
   if (followedUp) return <InlineAlert variant="success">Follow-up saved.</InlineAlert>
   if (closed) return <InlineAlert variant="success">Visitor trial closed.</InlineAlert>
   return null
@@ -539,7 +539,7 @@ export default async function VisitorTrialsPage({
     <main>
       <PageHeader
         title="Visitors"
-        subtitle={manage ? 'Register trials quickly, see who is coming today, and follow up when needed.' : 'Register visitors, mark attendance and create members.'}
+        subtitle={manage ? 'Register trials quickly, see who is coming today, and follow up when needed.' : 'Register visitors and create members.'}
         right={
           <Button asChild href="#new-visitor">
             New visitor
@@ -559,7 +559,7 @@ export default async function VisitorTrialsPage({
         {manage && <><div className="grid gap-4 sm:grid-cols-3">
           <SummaryCard label="Today" value={String(summary.today)} hint="Trials scheduled for today and still active." />
           <SummaryCard label="Follow-up due" value={String(summary.follow_up_due)} hint="Due today or overdue · Cairo time." />
-          <SummaryCard label="Booked" value={String(summary.booked)} hint="Upcoming trial visitors not yet attended." />
+          <SummaryCard label="Booked" value={String(summary.booked)} hint="Bookings without a recorded visit." />
         </div>
 
         <nav aria-label="Follow-up queues" className="flex flex-wrap gap-2">
@@ -621,7 +621,7 @@ export default async function VisitorTrialsPage({
                 placeholder="Goal, age, schedule preference, who referred them, etc."
               />
               <InlineAlert variant="info" compact>
-                One free trial only. Family Intake visitors can be converted directly to family-managed Members; standalone visitors keep the existing kiosk conversion.{manage && ' After attendance, the first reminder is set for day 7. Edit Next follow-up to change it.'}
+                Saving today’s trial checks the visitor in and uses their free trial. Other dates are saved as bookings.{manage && ' The first reminder is set for day 7 after check-in. Edit Next follow-up to change it.'}
               </InlineAlert>
               <div className="flex flex-wrap gap-2">
                 <Button type="submit">Save visitor</Button>
@@ -674,7 +674,7 @@ export default async function VisitorTrialsPage({
               const next = dueTime(row,row.due)
               const events = history.get(row.id) || []
               const linkedHref = row.linked_member_id ? `/members/${row.linked_member_id}` : ''
-              const canMarkAttended = !row.trial_attended_at && !row.linked_member_id && !row.free_trial_used && row.computed_state !== 'closed' && row.computed_state !== 'converted'
+              const canCheckInBooking = row.trial_date === today && ['new','booked'].includes(row.status) && !row.trial_attended_at && !row.linked_member_id && !row.free_trial_used && row.computed_state !== 'closed' && row.computed_state !== 'converted'
               const canFollowUp = manage && !row.has_subscription && row.status !== 'closed'
               const canClose = manage && !row.linked_member_id && row.computed_state !== 'closed' && row.computed_state !== 'converted'
               const phoneForLookup = normalizePhoneForLookup(row.phone)
@@ -707,7 +707,7 @@ export default async function VisitorTrialsPage({
                             <div className="text-[11px] font-medium uppercase tracking-wide text-[hsl(var(--muted))]">Trial</div>
                             <div className="mt-1 space-y-1">
                               <div>Date: <span className="font-medium">{row.trial_date || '—'}</span></div>
-                              <div>Attended: <span className="font-medium">{row.trial_attended_at ? formatDateTimeInCairo(row.trial_attended_at) : '—'}</span></div>
+                              <div>Checked in: <span className="font-medium">{row.trial_attended_at ? formatDateTimeInCairo(row.trial_attended_at) : '—'}</span></div>
                             </div>
                           </div>
 
@@ -766,12 +766,12 @@ export default async function VisitorTrialsPage({
                           </Button>
                         ) : null}
 
-                        {canMarkAttended ? (
-                          <form action={markAttendedAction}>
+                        {canCheckInBooking ? (
+                          <form action={checkInBookingAction}>
                             <input type="hidden" name="return_qs" value={returnQS} />
                             <input type="hidden" name="id" value={row.id} />
                             <Button type="submit" variant="outline" className="w-full">
-                              Mark attended
+                              Check in booking
                             </Button>
                           </form>
                         ) : null}

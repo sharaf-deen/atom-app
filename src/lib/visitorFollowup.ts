@@ -49,7 +49,7 @@ export function visitorPhone(raw: string | null) {
 }
 export const queues = {
   all: 'All visitors', overdue: 'Overdue', today: 'Due today', attended: 'Trial completed',
-  interested: 'Interested', awaiting_reply: 'Awaiting reply', missed: 'Check attendance',
+  interested: 'Interested', awaiting_reply: 'Awaiting reply', missed: 'Past bookings',
   mine: 'Assigned to me', unassigned: 'Unassigned', not_interested: 'Not interested',
 }
 export function dueTime(row: Followup, due:string|null) {
