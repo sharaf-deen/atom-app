@@ -177,7 +177,7 @@ export async function GET(req: Request) {
         phone: row.phone ?? null,
         email: row.email ?? null,
         date_of_birth: row.date_of_birth ?? null,
-        status: row.status ?? null,
+        status: me.role !== 'super_admin' && row.status === 'followed_up' ? 'attended' : row.status ?? null,
         trial_date: row.trial_date ?? null,
         linked_member_id: row.linked_member_id ?? null,
         family_intake_id: row.family_intake_id ?? null,
