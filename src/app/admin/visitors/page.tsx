@@ -1,6 +1,8 @@
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
+import VisitorActions from './VisitorActions'
+import { channels, outcomes, queues, matchesQueue, nextContact, type Followup, type Touch } from '@/lib/visitorFollowup'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import AccessDeniedPage from '@/components/AccessDeniedPage'
@@ -38,13 +40,15 @@ type VisitorTrialRow = {
   notes: string | null
   linked_member_id: string | null
   family_intake_id: string | null
-  date_of_birth: string | null
   family_converted_at: string | null
-  created_at: string
-  created_by: string | null
   updated_at: string
-  updated_by: string | null
-}
+  guardian_phone: string | null
+  guardian_email: string | null
+  guardian_first_name: string | null
+  linked_code: string | null
+  linked_first: string | null
+  linked_last: string | null
+} & Followup
 
 type LinkedProfileMini = {
   user_id: string
@@ -55,6 +59,7 @@ type LinkedProfileMini = {
 }
 
 type EnrichedTrial = VisitorTrialRow & {
+  due: string | null
   computed_state: TrialComputedState
   linked_profile: LinkedProfileMini | null
   has_subscription: boolean
@@ -190,11 +195,6 @@ function normalizePhoneForLookup(phone?: string | null) {
   return sanitizePhone(phone ?? '').trim()
 }
 
-function toWhatsAppDigits(phone?: string | null) {
-  const digits = String(phone ?? '').replace(/\D+/g, '')
-  return digits.length >= 7 ? digits : ''
-}
-
 function buildCreateMemberHref(row: VisitorTrialRow) {
   const qs = buildQueryString({
     visitor_trial_id: row.id,
@@ -207,13 +207,11 @@ function buildCreateMemberHref(row: VisitorTrialRow) {
   return `/kiosk${qs ? `?${qs}` : ''}`
 }
 
-function computeState(row: VisitorTrialRow, args: { hasSubscription: boolean; nowMs: number }): TrialComputedState {
-  if (args.hasSubscription) return 'converted'
+function computeState(row: VisitorTrialRow, due: string | null, today: string): TrialComputedState {
+  if (row.has_subscription) return 'converted'
   if (row.status === 'closed') return 'closed'
+  if (due && due <= today) return 'follow_up_due'
   if (row.status === 'followed_up') return 'followed_up'
-
-  const dueAt = row.follow_up_due_at ? new Date(row.follow_up_due_at).getTime() : NaN
-  if (row.free_trial_used && Number.isFinite(dueAt) && dueAt <= args.nowMs) return 'follow_up_due'
   if (row.linked_member_id) return 'linked_member'
   if (row.free_trial_used || row.status === 'attended' || !!row.trial_attended_at) return 'attended'
   if (row.status === 'new') return 'new'
@@ -333,43 +331,26 @@ async function markAttendedAction(formData: FormData) {
   redirect(withFlash(returnQS, { attended: '1' }))
 }
 
-async function markFollowedUpAction(formData: FormData) {
+async function recordFollowup(form: FormData) {
   'use server'
-
   const me = await getSessionUserCached()
-  if (!me) redirect('/login?next=/admin/visitors')
-  if (!canAccessVisitorTrials(me.role)) redirect('/admin/visitors?error=Access%20denied')
-
-  const returnQS = safeStr(formData.get('return_qs'))
-  const id = sanitizeText(formData.get('id'), { max: 80 })
-  if (!id) redirect(withFlash(returnQS, { error: 'Missing visitor id.' }))
-
-  const admin = getSupabaseAdminClientCached()
-  const now = new Date().toISOString()
-  // One-time follow-up. A linked Member without a subscription may still
-  // require follow-up, so linked_member_id is intentionally allowed.
-  const { data: changed, error } = await admin
-    .from('visitor_trials')
-    .update({
-      status: 'followed_up',
-      follow_up_sent_at: now,
-      updated_by: me.id,
-    })
-    .eq('id', id)
-    .eq('status', 'attended')
-    .eq('free_trial_used', true)
-    .is('follow_up_sent_at', null)
-    .lte('follow_up_due_at', now)
-    .select('id')
-    .maybeSingle()
-
-  if (error) redirect(withFlash(returnQS, { error: error.message || 'Could not save follow-up.' }))
-  if (!changed) {
-    redirect(withFlash(returnQS, {
-      error: 'VISITOR_FOLLOW_UP_NOT_ELIGIBLE: already followed up, not yet due, closed, or changed. Refresh the page.',
-    }))
+  if (!me || !canAccessVisitorTrials(me.role)) redirect('/admin/visitors')
+  const field = (key: string) => safeStr(form.get(key)).trim()
+  const qs = field('return_qs')
+  const stage = field('stage')
+  const reminder = field('reminder')
+  if (['awaiting_reply','no_answer','interested'].includes(stage) && !reminder) {
+    redirect(withFlash(qs, {error:'Choose a next follow-up date.'}))
   }
-  redirect(withFlash(returnQS, { followed_up: '1' }))
+  const {error} = await getSupabaseAdminClientCached().rpc('record_visitor_followup', {
+    v_id: field('id'), actor: me.id, previous: field('revision') || null, seen_at: field('seen'),
+    owner_id: field('owner') || null, result_code: stage, via: field('channel'),
+    message: field('note'), reminder: reminder || null,
+  })
+  if (error) redirect(withFlash(qs, {error: error.message === 'Visitor changed'
+    ? 'Visitor changed. Review the latest activity before saving again.'
+    : 'Follow-up not saved. Check the date, owner and note.'}))
+  redirect(withFlash(qs, {followed_up:'1'}))
 }
 
 async function closeVisitorAction(formData: FormData) {
@@ -433,7 +414,7 @@ function FlashBanner({
 }) {
   if (error) return <InlineAlert variant="error">{error}</InlineAlert>
   if (created) return <InlineAlert variant="success">Visitor trial created.</InlineAlert>
-  if (attended) return <InlineAlert variant="success">Visitor marked as attended. Follow-up is due in 7 days if no subscription is created.</InlineAlert>
+  if (attended) return <InlineAlert variant="success">Visitor marked as attended. A reminder is set for day 7 unless follow-up has stopped.</InlineAlert>
   if (followedUp) return <InlineAlert variant="success">Follow-up saved.</InlineAlert>
   if (closed) return <InlineAlert variant="success">Visitor trial closed.</InlineAlert>
   return null
@@ -471,82 +452,46 @@ export default async function VisitorTrialsPage({
   const flashFollowedUp = safeStr(searchParams?.followed_up).trim() === '1'
   const flashClosed = safeStr(searchParams?.closed).trim() === '1'
 
-  const returnQS = buildQueryString({
+  const selected = safeStr(searchParams?.queue)
+  const queue = Object.prototype.hasOwnProperty.call(queues,selected) ? selected : 'all'
+  const requestedPage = Math.max(1, Math.floor(Number(searchParams?.page) || 1))
+  const filters = {
+    queue: queue === 'all' ? undefined : queue,
     q: q || undefined,
     source: source !== 'all' ? source : undefined,
     state: state !== 'all' ? state : undefined,
-  })
-
+  }
+  const returnQS = buildQueryString({...filters,page:String(requestedPage)})
   const admin = getSupabaseAdminClientCached()
-
-  let query = admin
-    .from('visitor_trials')
-    .select('id,first_name,last_name,phone,email,source_key,status,trial_date,trial_attended_at,free_trial_used,follow_up_due_at,follow_up_sent_at,notes,linked_member_id,family_intake_id,date_of_birth,family_converted_at,created_at,created_by,updated_at,updated_by')
-    .order('created_at', { ascending: false })
-    .limit(200)
-
-  if (source !== 'all') query = query.eq('source_key', source)
-  if (q) {
-    const pattern = `%${q}%`
-    query = query.or(`first_name.ilike.${pattern},last_name.ilike.${pattern},phone.ilike.${pattern},email.ilike.${pattern},notes.ilike.${pattern}`)
-  }
-
-  const { data, error } = await query
-
-  if (error) {
-    return (
-      <main>
-        <PageHeader title="Visitors" subtitle="Free trial pipeline and follow-up." />
-        <Section>
-          <InlineAlert variant="error">{error.message || 'Could not load visitor trials.'}</InlineAlert>
-        </Section>
-      </main>
-    )
-  }
-
-  const rows = ((data ?? []) as VisitorTrialRow[])
-  const linkedIds = Array.from(new Set(rows.map((row) => row.linked_member_id).filter((value): value is string => !!value)))
-
-  let linkedProfiles = new Map<string, LinkedProfileMini>()
-  let subscriptionsByMember = new Map<string, number>()
-
-  if (linkedIds.length) {
-    const [{ data: profileRows }, { data: subscriptionRows }] = await Promise.all([
-      admin
-        .from('profiles')
-        .select('user_id,member_id,first_name,last_name,email')
-        .in('user_id', linkedIds),
-      admin
-        .from('subscriptions')
-        .select('member_id')
-        .in('member_id', linkedIds)
-        .limit(10000),
-    ])
-
-    linkedProfiles = new Map(
-      ((profileRows ?? []) as LinkedProfileMini[]).map((profile) => [profile.user_id, profile])
-    )
-
-    subscriptionsByMember = (subscriptionRows ?? []).reduce((acc, row: any) => {
-      const memberId = safeStr(row?.member_id).trim()
-      if (!memberId) return acc
-      acc.set(memberId, (acc.get(memberId) ?? 0) + 1)
-      return acc
-    }, new Map<string, number>())
-  }
-
-  const nowMs = Date.now()
-  const enriched: EnrichedTrial[] = rows.map((row) => {
-    const has_subscription = !!row.linked_member_id && (subscriptionsByMember.get(row.linked_member_id) ?? 0) > 0
-    return {
-      ...row,
-      has_subscription,
-      linked_profile: row.linked_member_id ? linkedProfiles.get(row.linked_member_id) ?? null : null,
-      computed_state: computeState(row, { hasSubscription: has_subscription, nowMs }),
-    }
-  })
-
   const today = cairoTodayDateOnly()
+  const {data: team,error: teamError} = await admin.from('profiles').select('user_id,first_name,last_name')
+    .in('role',['reception','admin','super_admin']).is('archived_at',null).order('first_name')
+  if (teamError) throw new Error('Could not load reception staff')
+  const staff = new Map<string,string>((team || []).map(person =>
+    [person.user_id, displayName(person)] as [string,string]))
+  const enriched: EnrichedTrial[] = []
+  // Load all matching batches before filtering dates, including old trials with a new reminder.
+  for (let offset=0; ; offset+=500) {
+    let query = admin.from('visitor_followup_queue').select('*')
+      .order('trial_date',{ascending:false}).order('id').range(offset,offset+499)
+    if (source !== 'all') query = query.eq('source_key',source)
+    const {data,error} = await query
+    if (error) throw new Error('Could not load visitor follow-ups')
+    const batch = (data || []) as VisitorTrialRow[]
+    for (const row of batch) {
+      if (row.family_intake_id) {
+        row.phone = row.guardian_phone
+        row.email = row.guardian_email
+      }
+      if (q && ![displayName(row),row.phone,row.email,row.notes,row.latest_note,row.guardian_first_name,row.linked_code]
+        .some(value=>value?.toLowerCase().includes(q.toLowerCase()))) continue
+      const due = nextContact(row,cairoTodayDateOnly)
+      enriched.push({...row,due,computed_state:computeState(row,due,today),
+        linked_profile:row.linked_member_id ? {user_id:row.linked_member_id,member_id:row.linked_code,
+          first_name:row.linked_first,last_name:row.linked_last,email:null} : null})
+    }
+    if (batch.length<500) break
+  }
   const summary = {
     total: enriched.length,
     today: enriched.filter((row) => row.trial_date === today && row.computed_state !== 'closed' && row.computed_state !== 'converted').length,
@@ -556,7 +501,28 @@ export default async function VisitorTrialsPage({
     converted: enriched.filter((row) => row.computed_state === 'converted').length,
   }
 
-  const visibleRows = state === 'all' ? enriched : enriched.filter((row) => row.computed_state === state)
+  const baseRows = enriched.filter(row=>state==='all' || row.computed_state===state)
+  const filtered = baseRows.filter(row=>matchesQueue(row,queue,today,me.id))
+  if (queue!=='all') filtered.sort((a,b)=>(a.due || '9999').localeCompare(b.due || '9999'))
+  const pages = Math.max(1,Math.ceil(filtered.length/20))
+  const page = Math.min(requestedPage,pages)
+  const visibleRows = filtered.slice((page-1)*20,page*20)
+  const pageLink = (n:number) => '/admin/visitors?' + buildQueryString({...filters,page:String(n)})
+  const history = new Map<string,Touch[]>()
+  const ids = visibleRows.filter(row=>row.revision).map(row=>row.id)
+  if (ids.length) {
+    for(let offset=0; ; offset+=500) {
+      const {data,error} = await admin.from('visitor_followup_events').select('*')
+        .in('visitor_id',ids).order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499)
+      if (error) throw new Error('Could not load visitor history')
+      for (const item of data || []) {
+        const list = history.get(item.visitor_id) || []
+        list.push(item)
+        history.set(item.visitor_id,list)
+      }
+      if (!data || data.length<500) break
+    }
+  }
 
   return (
     <main>
@@ -581,10 +547,19 @@ export default async function VisitorTrialsPage({
 
         <div className="grid gap-4 sm:grid-cols-3">
           <SummaryCard label="Today" value={String(summary.today)} hint="Trials scheduled for today and still active." />
-          <SummaryCard label="Follow-up due" value={String(summary.follow_up_due)} hint="J+7 reached and still no subscription." />
+          <SummaryCard label="Follow-up due" value={String(summary.follow_up_due)} hint="Due today or overdue · Cairo time." />
           <SummaryCard label="Booked" value={String(summary.booked)} hint="Upcoming trial visitors not yet attended." />
         </div>
 
+        <nav aria-label="Follow-up queues" className="flex flex-wrap gap-2">
+          {Object.entries(queues).map(([key,label])=>(
+            <Link key={key} href={'/admin/visitors?'+buildQueryString({...filters,queue:key})}
+              aria-current={queue===key?'page':undefined}
+              className={'rounded-full border px-3 py-2 text-sm font-medium '+(queue===key?'bg-black text-white':key==='overdue'?'bg-red-50 text-red-800':'bg-white')}>
+              {label} · {baseRows.filter(row=>matchesQueue(row,key,today,me.id)).length}
+            </Link>
+          ))}
+        </nav>
         <details className="rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-4 shadow-soft">
           <summary className="cursor-pointer list-none">
             <div className="flex items-center justify-between gap-3">
@@ -596,9 +571,9 @@ export default async function VisitorTrialsPage({
             </div>
           </summary>
           <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            <SummaryCard label="All visitors" value={String(summary.total)} hint="Latest 200 rows after current search/source filter." />
-            <SummaryCard label="Attended" value={String(summary.attended)} hint="Trial used and inside the follow-up window." />
-            <SummaryCard label="Converted" value={String(summary.converted)} hint="Linked member with at least one subscription." />
+            <SummaryCard label="All visitors" value={String(summary.total)} hint="After search and source filters." />
+            <SummaryCard label="Attended" value={String(summary.attended)} hint="Attended without a subscription or due reminder." />
+            <SummaryCard label="Converted" value={String(summary.converted)} hint={summary.total ? ((100 * summary.converted / summary.total).toFixed(1) + "% of matching visitors have a subscription.") : "No visitors yet."} />
           </div>
         </details>
       </Section>
@@ -635,7 +610,7 @@ export default async function VisitorTrialsPage({
                 placeholder="Goal, age, schedule preference, who referred them, etc."
               />
               <InlineAlert variant="info" compact>
-                One free trial only. Family Intake visitors can be converted directly to family-managed Members; standalone visitors keep the existing kiosk conversion. Follow-up becomes due 7 days after attendance if no subscription exists.
+                One free trial only. Family Intake visitors can be converted directly to family-managed Members; standalone visitors keep the existing kiosk conversion. After attendance, the first reminder is set for day 7. Use Follow up to change it.
               </InlineAlert>
               <div className="flex flex-wrap gap-2">
                 <Button type="submit">Save visitor</Button>
@@ -652,6 +627,7 @@ export default async function VisitorTrialsPage({
           <Card>
             <CardContent>
               <form method="get" action="/admin/visitors" className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_180px_180px_auto]">
+                <input type="hidden" name="queue" value={queue}/>
                 <Input name="q" label="Search" defaultValue={q} placeholder="Name, phone, email or notes" />
                 <Select name="source" label="Source" defaultValue={source}>
                   <option value="all">All sources</option>
@@ -684,15 +660,15 @@ export default async function VisitorTrialsPage({
             ) : null}
 
             {visibleRows.map((row) => {
-              const whatsapp = toWhatsAppDigits(row.phone)
+              const events = history.get(row.id) || []
               const linkedHref = row.linked_member_id ? `/members/${row.linked_member_id}` : ''
-              const canMarkAttended = !row.free_trial_used && row.computed_state !== 'closed' && row.computed_state !== 'converted'
-              const canFollowUp = row.computed_state === 'follow_up_due'
-              const canClose = row.computed_state !== 'closed' && row.computed_state !== 'converted'
+              const canMarkAttended = !row.trial_attended_at && !row.linked_member_id && !row.free_trial_used && row.computed_state !== 'closed' && row.computed_state !== 'converted'
+              const canFollowUp = !row.has_subscription && row.status !== 'closed'
+              const canClose = !row.linked_member_id && row.computed_state !== 'closed' && row.computed_state !== 'converted'
               const phoneForLookup = normalizePhoneForLookup(row.phone)
 
               return (
-                <Card key={row.id}>
+                <Card key={row.id + (row.revision || row.updated_at)}>
                   <CardContent>
                     <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                       <div className="min-w-0 space-y-3">
@@ -708,7 +684,7 @@ export default async function VisitorTrialsPage({
 
                         <div className="grid gap-2 text-sm sm:grid-cols-2 xl:grid-cols-3">
                           <div>
-                            <div className="text-[11px] font-medium uppercase tracking-wide text-[hsl(var(--muted))]">Contact</div>
+                            <div className="text-[11px] font-medium uppercase tracking-wide text-[hsl(var(--muted))]">{row.family_intake_id ? 'Guardian · '+(row.guardian_first_name || 'Family') : 'Contact'}</div>
                             <div className="mt-1 space-y-1 break-words">
                               <div>{row.phone || '—'}</div>
                               <div>{row.email || '—'}</div>
@@ -726,8 +702,8 @@ export default async function VisitorTrialsPage({
                           <div>
                             <div className="text-[11px] font-medium uppercase tracking-wide text-[hsl(var(--muted))]">Follow-up</div>
                             <div className="mt-1 space-y-1">
-                              <div>Due: <span className="font-medium">{row.follow_up_due_at ? formatDateTimeInCairo(row.follow_up_due_at) : '—'}</span></div>
-                              <div>Sent: <span className="font-medium">{row.follow_up_sent_at ? formatDateTimeInCairo(row.follow_up_sent_at) : '—'}</span></div>
+                              <div>Due: <span className="font-medium">{row.due || '—'}</span></div>
+                              <div>Last contact: <span className="font-medium">{row.follow_up_sent_at ? formatDateTimeInCairo(row.follow_up_sent_at) : '—'}</span></div>
                             </div>
                           </div>
                         </div>
@@ -778,34 +754,12 @@ export default async function VisitorTrialsPage({
                           </Button>
                         ) : null}
 
-                        {whatsapp ? (
-                          <Button asChild variant="outline" href={`https://wa.me/${whatsapp}`}>
-                            WhatsApp
-                          </Button>
-                        ) : null}
-
-                        {row.phone ? (
-                          <Button asChild variant="outline" href={`tel:${row.phone}`}>
-                            Call
-                          </Button>
-                        ) : null}
-
                         {canMarkAttended ? (
                           <form action={markAttendedAction}>
                             <input type="hidden" name="return_qs" value={returnQS} />
                             <input type="hidden" name="id" value={row.id} />
                             <Button type="submit" variant="outline" className="w-full">
                               Mark attended
-                            </Button>
-                          </form>
-                        ) : null}
-
-                        {canFollowUp ? (
-                          <form action={markFollowedUpAction}>
-                            <input type="hidden" name="return_qs" value={returnQS} />
-                            <input type="hidden" name="id" value={row.id} />
-                            <Button type="submit" variant="outline" className="w-full">
-                              Follow-up sent
                             </Button>
                           </form>
                         ) : null}
@@ -830,10 +784,37 @@ export default async function VisitorTrialsPage({
                         ) : null}
                       </div>
                     </div>
+                    <div className="mt-3 border-t pt-3 text-sm">
+                      <div className="flex flex-wrap gap-2 font-medium">
+                        {canFollowUp && <span>{row.outcome ? outcomes[row.outcome] : row.follow_up_sent_at ? 'Contacted' : 'To contact'}</span>}
+                        {row.due && <span className={row.due<=today?'text-red-700':'text-neutral-600'}>
+                          {row.due<today?'Overdue':row.due===today?'Due today':'Next'} · {row.due}</span>}
+                        <span className="text-neutral-500">{row.assigned_to ? staff.get(row.assigned_to) || 'Former staff' : 'Unassigned'}</span>
+                      </div>
+                      {row.latest_note && <p className="mt-2 break-words">{row.latest_note}</p>}
+                      {canFollowUp && <VisitorActions id={row.id} qs={returnQS} revision={row.revision} seen={row.updated_at}
+                        name={row.first_name} family={!!row.family_intake_id} phone={row.phone} email={row.email}
+                        attended={!!row.trial_attended_at || row.free_trial_used} owner={row.assigned_to}
+                        outcome={row.outcome} due={row.due} today={today} staff={Array.from(staff)} save={recordFollowup}/>}
+                      {!!events.length && <details className="mt-3">
+                        <summary className="cursor-pointer">Activity history ({events.length})</summary>
+                        {events.map((event,index)=><div key={index} className="mt-2 border-l-2 pl-3">
+                          <b>{channels[event.channel]} · {outcomes[event.outcome]}</b>
+                          <p>{formatDateTimeInCairo(event.created_at)} · {staff.get(event.actor_id) || 'Staff'}</p>
+                          <p>{event.assigned_to ? staff.get(event.assigned_to) || 'Former staff' : 'Unassigned'} · {event.next_date || 'No reminder'}</p>
+                          <p className="whitespace-pre-wrap break-words">{event.note}</p>
+                        </div>)}
+                      </details>}
+                    </div>
                   </CardContent>
                 </Card>
               )
             })}
+            {pages>1 && <nav className="flex items-center justify-between gap-2">
+              {page>1 ? <Button asChild variant="outline" href={pageLink(page-1)}>Previous</Button> : <span/>}
+              <span>{page} / {pages} · {filtered.length} visitors</span>
+              {page<pages && <Button asChild variant="outline" href={pageLink(page+1)}>Next</Button>}
+            </nav>}
           </div>
         </div>
       </Section>
