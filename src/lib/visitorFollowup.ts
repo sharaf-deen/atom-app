@@ -21,8 +21,10 @@ export type Touch = {
   created_at: string
   assigned_to: string | null
   next_date: string | null
+  next_local?: string | null
+  confirmed_body?: string | null
 }
-export type Followup = Pick<Touch, 'assigned_to' | 'next_date'> & {
+export type Followup = Pick<Touch, 'assigned_to' | 'next_date' | 'next_local'> & {
   outcome: Touch['outcome'] | null
   revision: string | null
   last_event_at: string | null
@@ -50,15 +52,22 @@ export const queues = {
   interested: 'Interested', awaiting_reply: 'Awaiting reply', missed: 'Check attendance',
   mine: 'Assigned to me', unassigned: 'Unassigned', not_interested: 'Not interested',
 }
+export function dueTime(row: Followup, due:string|null) {
+  if (!due) return null
+  const newerAttendance = row.trial_attended_at && row.last_event_at &&
+    Date.parse(row.trial_attended_at)>Date.parse(row.last_event_at)
+  return !newerAttendance && row.next_local?.startsWith(due) ? row.next_local.slice(0,16) : due+'T12:00'
+}
+
 export function matchesQueue(row: Followup & {due: string | null; trial_date: string; free_trial_used: boolean},
-  queue: string, today: string, me: string) {
+  queue: string, today: string, me: string, now?:string) {
   if (queue === 'all') return true
   if (row.has_subscription || row.status === 'closed') return false
   if (row.outcome === 'not_interested') return queue === row.outcome
   const attended = row.free_trial_used || !!row.trial_attended_at || ['attended','followed_up'].includes(row.status)
   switch (queue) {
     case 'today': return row.due === today
-    case 'overdue': return !!row.due && row.due < today
+    case 'overdue': return !!row.due && (now ? (dueTime(row,row.due) || '') < now : row.due < today)
     case 'mine': return row.assigned_to === me
     case 'unassigned': return !row.assigned_to
     case 'missed': return !attended && row.trial_date < today
