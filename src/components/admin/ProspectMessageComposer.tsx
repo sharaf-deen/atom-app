@@ -22,19 +22,21 @@ export type MessageTemplateKey =
   | 'final_follow_up'
 export type MessageLanguage = 'en' | 'ar' | 'fr'
 
-export type MessageComposerRequest = {
-  prospect: ProspectRow
+type Recipient = Pick<ProspectRow,'full_name'|'phone'|'email'|'status'|'linked_visitor_trial_date'>
+export type MessageComposerRequest<T extends Recipient = ProspectRow> = {
+  prospect: T
+  visitor?: boolean
   latestSubmission: ProspectSubmissionRow | null
   channel: MessageChannel
 }
 
-type ComposerProps = {
-  request: MessageComposerRequest | null
+type ComposerProps<T extends Recipient> = {
+  request: MessageComposerRequest<T> | null
   templates: ProspectMessageTemplateRow[]
   busy: boolean
   onClose: () => void
-  onInitiate: (request: MessageComposerRequest, subject: string, message: string) => Promise<boolean>
-  onConfirmSent: (request: MessageComposerRequest, message: string, followUpAt: string | null) => Promise<boolean>
+  onInitiate: (request: MessageComposerRequest<T>, subject: string, message: string) => Promise<boolean>
+  onConfirmSent: (request: MessageComposerRequest<T>, message: string, followUpAt: string | null) => Promise<boolean>
 }
 
 type AdminProps = {
@@ -56,7 +58,7 @@ const KEY_LABELS: Record<MessageTemplateKey, string> = {
   final_follow_up: 'Final Follow-Up',
 }
 
-function defaultKey(prospect: ProspectRow): MessageTemplateKey {
+function defaultKey(prospect: Recipient): MessageTemplateKey {
   if (prospect.status === 'new') return 'first_contact'
   if (prospect.status === 'trial_booked') return 'trial_reminder'
   if (prospect.status === 'trial_completed') return 'post_trial_follow_up'
@@ -71,17 +73,17 @@ function firstName(fullName: string) {
 
 function formatTrialDate(value: string | null, language: MessageLanguage) {
   if (!value) return language === 'ar' ? 'الموعد المتفق عليه' : 'the agreed date'
-  const date = new Date(`${value}T12:00:00`)
+  const date = new Date(`${value}T12:00:00Z`)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat(language === 'ar' ? 'ar-EG' : 'en-GB', {
+  return new Intl.DateTimeFormat(language === 'ar' ? 'ar-EG' : language === 'fr' ? 'fr-FR' : 'en-GB', {
     dateStyle: 'long',
     timeZone: 'Africa/Cairo',
   }).format(date)
 }
 
-function applyVariables(
+function applyVariables<T extends Recipient>(
   value: string | null,
-  request: MessageComposerRequest,
+  request: MessageComposerRequest<T>,
   language: MessageLanguage,
 ) {
   const requestedClass = request.latestSubmission?.requested_classes?.[0]
@@ -99,14 +101,14 @@ function templateId(channel: MessageChannel, key: MessageTemplateKey, language: 
   return `${channel}:${key}:${language}`
 }
 
-export default function ProspectMessageComposer({
+export default function ProspectMessageComposer<T extends Recipient>({
   request,
   templates,
   busy,
   onClose,
   onInitiate,
   onConfirmSent,
-}: ComposerProps) {
+}: ComposerProps<T>) {
   const [templateKey, setTemplateKey] = useState<MessageTemplateKey>('first_contact')
   const [language, setLanguage] = useState<MessageLanguage>('en')
   const [subject, setSubject] = useState('')
@@ -146,14 +148,18 @@ export default function ProspectMessageComposer({
     setMessage(applyVariables(selected.body_template, request, language))
   }, [request, selected, language])
 
+  useEffect(() => {
+    if (opened) document.getElementById('whatsapp-confirmation')?.scrollIntoView({block:'nearest'})
+  }, [opened])
+
   if (!request) return null
 
   const isArabic = language === 'ar'
   const destination = request.channel === 'whatsapp' ? request.prospect.phone : request.prospect.email
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="Preview message">
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
+    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="Preview message">
+      <div className="max-h-[90dvh] min-w-0 break-words w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold">Preview {request.channel === 'whatsapp' ? 'WhatsApp' : 'email'}</h2>
@@ -171,7 +177,7 @@ export default function ProspectMessageComposer({
               value={templateKey}
               disabled={opened}
               onChange={(event) => setTemplateKey(event.target.value as MessageTemplateKey)}
-              className="w-full rounded-xl border border-[hsl(var(--border))] bg-white px-3 py-2"
+              className="min-w-0 max-w-full w-full rounded-xl border border-[hsl(var(--border))] bg-white px-3 py-2"
             >
               {(Object.keys(KEY_LABELS) as MessageTemplateKey[]).map((key) => (
                 <option key={key} value={key}>{KEY_LABELS[key]}</option>
@@ -184,11 +190,11 @@ export default function ProspectMessageComposer({
               value={language}
               disabled={opened}
               onChange={(event) => setLanguage(event.target.value as MessageLanguage)}
-              className="w-full rounded-xl border border-[hsl(var(--border))] bg-white px-3 py-2"
+              className="min-w-0 max-w-full w-full rounded-xl border border-[hsl(var(--border))] bg-white px-3 py-2"
             >
               <option value="en">English</option>
               <option value="ar">العربية</option>
-              <option value="fr">Français</option>
+              {(!request.visitor || templates.some(t=>t.channel===request.channel && t.language==='fr' && t.is_active)) && <option value="fr">Français</option>}
             </select>
           </label>
         </div>
@@ -206,7 +212,7 @@ export default function ProspectMessageComposer({
                   value={subject}
                   onChange={(event) => setSubject(event.target.value)}
                   maxLength={300}
-                  className="w-full rounded-xl border border-[hsl(var(--border))] bg-white px-3 py-2"
+                  className="min-w-0 max-w-full w-full rounded-xl border border-[hsl(var(--border))] bg-white px-3 py-2"
                 />
               </label>
             ) : null}
@@ -218,7 +224,7 @@ export default function ProspectMessageComposer({
                 onChange={(event) => setMessage(event.target.value)}
                 rows={9}
                 maxLength={4000}
-                className="w-full rounded-xl border border-[hsl(var(--border))] bg-white px-3 py-2 leading-relaxed"
+                className="min-w-0 max-w-full w-full rounded-xl border border-[hsl(var(--border))] bg-white px-3 py-2 leading-relaxed"
               />
             </label>
           </div>
@@ -241,7 +247,7 @@ export default function ProspectMessageComposer({
           </button>
         </div>
         {opened && request.channel === 'whatsapp' ? (
-          <section className="mt-4 space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">
+          <section id="whatsapp-confirmation" className="mt-4 space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">
             <h3 className="font-semibold">After sending in WhatsApp</h3>
             <p>Opening WhatsApp did not send the message. Only confirm after pressing Send in WhatsApp. ATOM cannot verify delivery.</p>
             <label className="block space-y-1">
@@ -255,7 +261,7 @@ export default function ProspectMessageComposer({
             </label>
             <label className="flex items-start gap-2">
               <input type="checkbox" checked={sentConfirmed} onChange={e=>setSentConfirmed(e.target.checked)}/>
-              I confirm I actually sent this exact message to this prospect in WhatsApp.
+              I confirm I actually sent this exact message to this {request.visitor ? 'contact' : 'prospect'} in WhatsApp.
             </label>
             {confirmError && <p role="alert" className="text-red-700">{confirmError}</p>}
             <button type="button" disabled={busy || !sentConfirmed}

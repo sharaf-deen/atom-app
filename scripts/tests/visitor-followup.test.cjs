@@ -98,3 +98,45 @@ test('Visitors protects private searches, controls and server actions by role', 
     assert.deepEqual(reads,['visitor_desk_queue','visitor_desk_queue'])
   }
 })
+
+test('Cairo follow-up distinguishes overdue minutes from upcoming reminders',()=>{
+ const {dueTime,matchesQueue}=read('visitorFollowup')
+ const row={...trial,next_local:today+'T14:30:00',due:today}
+ assert.equal(dueTime(row,today),today+'T14:30')
+ assert.equal(matchesQueue(row,'overdue',today,'me',today+'T14:29'),false)
+ assert.equal(matchesQueue(row,'overdue',today,'me',today+'T14:31'),true)
+ assert.equal(dueTime(row,null),null)
+})
+
+test('Visitors shares the Prospects preview and only saves the exact draft after confirmation',async()=>{
+ const React=require('react')
+ const {renderToStaticMarkup}=require('react-dom/server')
+ let request,opened,saved
+ const props={id:'v',phone:'01012345678',email:'test@example.org',name:'Test',staff:[],today,trialDate:today,templates:[],save:async f=>{saved=f}}
+ const state={useState(value){return value===null?[request,r=>{request=r}]:[value,()=>{}]},useRef:()=>({current:{}})}
+ const code=fs.readFileSync(require.resolve('../../src/app/admin/visitors/VisitorActions.tsx'),'utf8')
+ const mod={}
+ const mock=({label,children})=>React.createElement('span',null,label,children)
+ const imports={'react':state,'react-dom':{createPortal:x=>x},'react/jsx-runtime':require('react/jsx-runtime'),
+  '@/lib/cairoTime':read('cairoTime'),'@/lib/visitorFollowup':read('visitorFollowup'),
+  '@/components/admin/ProspectMessageComposer':{default:'composer'}}
+ new Function('exports','require','window','document','FormData',ts.transpileModule(code,{compilerOptions:{
+  jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020
+ }}).outputText)(mod,n=>imports[n]||{default:mock},{open:url=>{opened=url}},{body:{}},class extends FormData {constructor(){super()}})
+ const card=mod.default(props)
+ const html=renderToStaticMarkup(card)
+ for(const label of ['WhatsApp','Call','Email','Details','Status','Assigned to','Next follow-up','Save']) assert.ok(html.includes(label),label)
+ card.props.children[0].props.children[0].props.onClick()
+ const composer=mod.default(props).props.children.at(-1)
+ assert.equal(composer.type,'composer')
+ assert.equal(request.prospect.status,'trial_booked')
+ const message='Trial? & مرحباً'
+ await composer.props.onInitiate(request,'',message)
+ assert.equal(opened,'https://wa.me/201012345678?text='+encodeURIComponent(message))
+ assert.equal(saved,undefined)
+ await composer.props.onConfirmSent(request,message,'2026-12-23T21:30:00Z')
+ assert.equal(saved.get('confirmed_body'),message)
+ assert.equal(saved.get('reminder'),'2026-12-23T23:30')
+ assert.equal(saved.get('stage'),'awaiting_reply')
+ assert.equal(saved.get('channel'),'whatsapp')
+})
