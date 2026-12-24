@@ -5,7 +5,7 @@ import { getSessionUser } from '@/lib/session'
 import { createSupabaseAdminClient } from '@/lib/supabaseAdmin'
 import {configuredWhatsApp,whatsappGraphVersion} from '@/lib/whatsappCloud'
 const json=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:{'Cache-Control':'no-store'}})
-const allowed=(role:string)=>['super_admin','admin','reception'].includes(role)
+const allowed=(role:string)=>role === 'super_admin'
 async function guard(){
  const me=await getSessionUser()
  if(!me||!allowed(me.role))return null
