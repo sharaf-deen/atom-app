@@ -1,3 +1,4 @@
+import {readWebCode} from '@/lib/waWebsite'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 import { NextRequest,NextResponse } from 'next/server'
@@ -35,40 +36,17 @@ export async function POST(req:NextRequest){
      const sender=waDigits(message.from)
      if(!externalId||!sender)continue
      const time=Number(message.timestamp)
-     const at=Number.isFinite(time)&&time>0?new Date(time*1000).toISOString():new Date().toISOString()
+     if(!Number.isFinite(time)||time<=0||time*1000>Date.now()+60000)continue
+     const at=new Date(time*1000).toISOString()
      const displayName=String((value.contacts??[]).find((x:any)=>waDigits(x.wa_id)===sender)?.profile?.name??'').slice(0,180)
-     const {data:possible,error:findError}=await admin.from('prospects').select('id').eq('phone_digits',sender).limit(2)
-     if(findError)throw findError
-     const prospectId=possible?.length===1?possible[0].id:null
-     const {data:existing,error:existingError}=await admin.from('crm_whatsapp_conversations')
-        .select('id,prospect_id,last_inbound_at,last_message_at').eq('phone_number_id',numberId).eq('wa_id',sender).maybeSingle()
-     if(existingError)throw existingError
-     let conversationId:string
-     if(existing){
-      conversationId=existing.id
-     }else{
-      const {data:row,error:e}=await admin.from('crm_whatsapp_conversations').upsert({
-        phone_number_id:numberId,wa_id:sender,display_name:displayName||null,
-        prospect_id:prospectId
-      },{onConflict:'phone_number_id,wa_id'}).select('id').single()
-      if(e)throw e
-      conversationId=row.id
-     }
-     const {error:insertError}=await admin.from('crm_whatsapp_messages').insert({
-       conversation_id:conversationId,provider_message_id:externalId,direction:'inbound',
-       status:'received',message_type:String(message.type??'unknown').slice(0,32),
-       body:incomingText(message),occurred_at:at
+     const body=incomingText(message)
+     const ref=message.type==='text'?readWebCode(body,secret):null
+     const {error}=await admin.rpc('atom_wa_web_inbound',{
+       p_number:numberId,p_sender:sender,p_name:displayName,p_external:externalId,
+       p_kind:String(message.type??'unknown').slice(0,32),p_body:ref?body.replace(ref,'').trim():body,
+       p_at:at,p_ref:ref
      })
-     if(insertError && insertError.code!=='23505')throw insertError
-     // A webhook replay must not move the 24-hour window backwards.
-     if(!existing || !existing.last_inbound_at || at>existing.last_inbound_at){
-       const {error:updateError}=await admin.from('crm_whatsapp_conversations')
-        .update({last_inbound_at:at,last_message_at:at,updated_at:new Date().toISOString(),
-          ...(displayName?{display_name:displayName}:{}) ,
-          ...(existing?.prospect_id?{}:{prospect_id:prospectId})})
-        .eq('id',conversationId)
-       if(updateError)throw updateError
-     }
+     if(error)throw error
     }
     for(const status of value.statuses??[]){
       const id=String(status.id??'')
