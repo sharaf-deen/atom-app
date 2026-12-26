@@ -17,7 +17,7 @@ test('inbox events idempotent; RLS enabled and client roles revoked',()=>{
  assert.match(sql,/client_request_id uuid unique/)
  assert.match(sql,/enable row level security/)
  assert.match(sql,/revoke all on public\.crm_whatsapp_messages from anon,authenticated/)
- assert.match(w,/23505/)
+ assert.match(w,/atom_wa_web_inbound/)
 })
 test('outgoing human approval only within recent inbound conversation',()=>{
  assert.match(a,/CUSTOMER_SERVICE_WINDOW_CLOSED/)

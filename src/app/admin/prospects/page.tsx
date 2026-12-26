@@ -285,6 +285,18 @@ export default async function AdminProspectsPage() {
       if (visitorError) throw new Error(visitorError.message)
 
       submissions = (submissionsResult.data ?? []) as ProspectSubmissionRow[]
+      // Shared CRM entries contain only a label. Resolve message bodies for the owner only.
+      if (me.role === 'super_admin' && process.env.WA_PHONE_NUMBER_ID) {
+        const webIds = submissions.filter(s => s.message === '[WhatsApp] Website enquiry').map(s => s.id).slice(0, 100)
+        if (webIds.length) {
+          const { data } = await admin.from('crm_whatsapp_messages')
+            .select('id,body,crm_whatsapp_conversations!inner(phone_number_id)')
+            .in('id', webIds).eq('direction','inbound')
+            .eq('crm_whatsapp_conversations.phone_number_id',process.env.WA_PHONE_NUMBER_ID)
+          const messages = new Map<string,string>((data ?? []).map((m: any) => [m.id,m.body] as [string,string]))
+          submissions = submissions.map(s => messages.has(s.id) ? {...s,message:'[WhatsApp] '+messages.get(s.id)} : s)
+        }
+      }
       activities = (activitiesResult.data ?? []) as ProspectActivityRow[]
 
       const trialDateByVisitor = new Map<string, string | null>(
@@ -311,7 +323,7 @@ export default async function AdminProspectsPage() {
       />
 
       <Section className="max-w-7xl space-y-4">
-        <Link href="/admin/prospects/whatsapp" className="inline-flex rounded-xl border border-black/15 bg-white px-4 py-2 text-sm font-semibold hover:bg-black/[0.03]">WhatsApp Business Inbox</Link>
+        {me.role === 'super_admin' && <Link href="/admin/prospects/whatsapp" className="inline-flex rounded-xl border border-black/15 bg-white px-4 py-2 text-sm font-semibold hover:bg-black/[0.03]">WhatsApp Business Inbox</Link>}
         {loadError ? (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
             Failed to load prospects: {loadError}

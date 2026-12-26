@@ -22,6 +22,6 @@ test('webhook enforces authenticity, account binding and atomic status guard', (
   assert.match(route, /verifyWhatsAppSignature\(raw,/)
   assert.match(route, /numberId!==process\.env\.WA_PHONE_NUMBER_ID/)
   assert.match(route, /\.in\('status',allowedPreviousStatuses\)/)
-  assert.match(route, /insertError\.code!=='23505'/)
+  assert.match(route, /atom_wa_web_inbound/)
   assert.match(route, /Buffer\.byteLength\(raw,'utf8'\)/)
 })

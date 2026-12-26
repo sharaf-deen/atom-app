@@ -5,7 +5,7 @@ import { getSessionUser } from '@/lib/session'
 import { createSupabaseAdminClient } from '@/lib/supabaseAdmin'
 import {configuredWhatsApp,whatsappGraphVersion} from '@/lib/whatsappCloud'
 const json=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:{'Cache-Control':'no-store'}})
-const allowed=(role:string)=>role === 'super_admin'
+const allowed=(role:string)=>role==='super_admin'
 async function guard(){
  const me=await getSessionUser()
  if(!me||!allowed(me.role))return null
@@ -18,16 +18,19 @@ export async function GET(req:NextRequest){
  const conversationId=new URL(req.url).searchParams.get('conversation_id')
  if(conversationId){
   if(!/^[0-9a-f-]{36}$/i.test(conversationId))return json({ok:false,error:'INVALID_CONVERSATION'},400)
+  const {data:owned}=await admin.from('crm_whatsapp_conversations').select('id').eq('id',conversationId)
+    .eq('phone_number_id',process.env.WA_PHONE_NUMBER_ID||'').not('website_at','is',null).maybeSingle()
+  if(!owned)return json({ok:false,error:'NOT_FOUND'},404)
   const {data,error}=await admin.from('crm_whatsapp_messages').select('id,body,direction,message_type,status,occurred_at,error_code')
-    .eq('conversation_id',conversationId).order('occurred_at',{ascending:true}).limit(150)
+    .eq('conversation_id',conversationId).order('occurred_at',{ascending:false}).limit(150)
   if(error)return json({ok:false,error:'LOAD_FAILED'},500)
-  return json({ok:true,messages:data??[]})
+  return json({ok:true,messages:(data??[]).reverse()})
  }
  const [templatesResult, conversationsResult]=await Promise.all([admin.from('prospect_message_templates').select('template_key,language,label,body_template').eq('channel','whatsapp').eq('is_active',true).limit(100),admin.from('crm_whatsapp_conversations').select(
  'id,wa_id,display_name,prospect_id,last_inbound_at,last_message_at,prospects(full_name,status)'
- ).order('last_message_at',{ascending:false,nullsFirst:false}).limit(100)])
+ ).not('website_at','is',null).eq('phone_number_id',process.env.WA_PHONE_NUMBER_ID||'').order('last_message_at',{ascending:false,nullsFirst:false}).limit(100)])
  if(conversationsResult.error||templatesResult.error)return json({ok:false,error:'LOAD_FAILED'},500)
- return json({ok:true,configured:configuredWhatsApp(),conversations:conversationsResult.data??[],templates:templatesResult.data??[]})
+ return json({ok:true,ai:Boolean(process.env.OPENAI_API_KEY),configured:configuredWhatsApp(),conversations:conversationsResult.data??[],templates:templatesResult.data??[]})
 }
 export async function POST(req:NextRequest){
  const me=await guard()
@@ -42,7 +45,7 @@ export async function POST(req:NextRequest){
  return json({ok:false,error:'INVALID_SEND_REQUEST'},400)
  const admin=createSupabaseAdminClient()
  const {data:conv,error:lookupError}=await admin.from('crm_whatsapp_conversations')
- .select('id,wa_id,last_inbound_at,phone_number_id').eq('id',id).maybeSingle()
+ .select('id,wa_id,last_inbound_at,phone_number_id').eq('id',id).not('website_at','is',null).maybeSingle()
  if(lookupError||!conv)return json({ok:false,error:'CONVERSATION_NOT_FOUND'},404)
  if(conv.phone_number_id!==process.env.WA_PHONE_NUMBER_ID)return json({ok:false,error:'PHONE_NUMBER_MISMATCH'},409)
  const last=new Date(conv.last_inbound_at??0).getTime()
