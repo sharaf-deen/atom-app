@@ -55,8 +55,9 @@ export async function POST(req:NextRequest){
      })
      if(error)throw error
      counts.inbound++
-     switch(data){
-       case 'saved': case 'duplicate': case 'unattributed': case 'used': case 'older': case 'invalid': counts[data]++; break
+     const result: unknown = data
+     switch(result){
+       case 'saved': case 'duplicate': case 'unattributed': case 'used': case 'older': case 'invalid': counts[result]++; break
        default: counts.unknownResult++
      }
     }
