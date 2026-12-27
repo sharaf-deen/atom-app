@@ -48,16 +48,15 @@ export async function POST(req:NextRequest){
      const body=incomingText(message)
      const ref=message.type==='text'?readWebCode(body,secret):null
      stage='inbound_rpc'
-     const {data,error}=await admin.rpc('atom_wa_web_inbound',{
+     const {data,error}: {data: unknown; error: unknown}=await admin.rpc('atom_wa_web_inbound',{
        p_number:numberId,p_sender:sender,p_name:displayName,p_external:externalId,
        p_kind:String(message.type??'unknown').slice(0,32),p_body:ref?body.replace(ref,'').trim():body,
        p_at:at,p_ref:ref
      })
      if(error)throw error
      counts.inbound++
-     const result: unknown = data
-     switch(result){
-       case 'saved': case 'duplicate': case 'unattributed': case 'used': case 'older': case 'invalid': counts[result]++; break
+     switch(data){
+       case 'saved': case 'duplicate': case 'unattributed': case 'used': case 'older': case 'invalid': counts[data]++; break
        default: counts.unknownResult++
      }
     }
