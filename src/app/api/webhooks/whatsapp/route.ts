@@ -26,7 +26,7 @@ export async function POST(req:NextRequest){
  let payload:any
  try{payload=JSON.parse(raw)}catch{return plain('Invalid JSON',400)}
  if(payload?.object!=='whatsapp_business_account')return plain('Ignored')
- const counts={matched:0,ignoredNumber:0,inbound:0,invalidMessage:0,status:0}
+ const counts={matched:0,ignoredNumber:0,inbound:0,saved:0,duplicate:0,unattributed:0,used:0,older:0,invalid:0,unknownResult:0,invalidMessage:0,status:0}
  let stage='admin_client'
  try {
   const admin=createSupabaseAdminClient()
@@ -48,13 +48,17 @@ export async function POST(req:NextRequest){
      const body=incomingText(message)
      const ref=message.type==='text'?readWebCode(body,secret):null
      stage='inbound_rpc'
-     const {error}=await admin.rpc('atom_wa_web_inbound',{
+     const {data,error}=await admin.rpc('atom_wa_web_inbound',{
        p_number:numberId,p_sender:sender,p_name:displayName,p_external:externalId,
        p_kind:String(message.type??'unknown').slice(0,32),p_body:ref?body.replace(ref,'').trim():body,
        p_at:at,p_ref:ref
      })
      if(error)throw error
      counts.inbound++
+     switch(data){
+       case 'saved': case 'duplicate': case 'unattributed': case 'used': case 'older': case 'invalid': counts[data]++; break
+       default: counts.unknownResult++
+     }
     }
     for(const status of value.statuses??[]){
       const id=String(status.id??'')
