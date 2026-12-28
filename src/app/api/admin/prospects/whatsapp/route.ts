@@ -22,15 +22,19 @@ export async function GET(req:NextRequest){
     .eq('phone_number_id',process.env.WA_PHONE_NUMBER_ID||'').not('website_at','is',null).maybeSingle()
   if(!owned)return json({ok:false,error:'NOT_FOUND'},404)
   const {data,error}=await admin.from('crm_whatsapp_messages').select('id,body,direction,message_type,status,occurred_at,error_code')
-    .eq('conversation_id',conversationId).order('occurred_at',{ascending:false}).limit(150)
+    .eq('conversation_id',conversationId).order('occurred_at',{ascending:false}).order('created_at',{ascending:false}).order('id',{ascending:false}).limit(150)
   if(error)return json({ok:false,error:'LOAD_FAILED'},500)
   return json({ok:true,messages:(data??[]).reverse()})
  }
  const [templatesResult, conversationsResult]=await Promise.all([admin.from('prospect_message_templates').select('template_key,language,label,body_template').eq('channel','whatsapp').eq('is_active',true).limit(100),admin.from('crm_whatsapp_conversations').select(
- 'id,wa_id,display_name,prospect_id,last_inbound_at,last_message_at,prospects(full_name,status)'
- ).not('website_at','is',null).eq('phone_number_id',process.env.WA_PHONE_NUMBER_ID||'').order('last_message_at',{ascending:false,nullsFirst:false}).limit(100)])
+ 'id,wa_id,display_name,prospect_id,last_inbound_at,last_message_at,prospects(full_name,status,next_follow_up_at),latest:crm_whatsapp_messages(id,direction,status,body)'
+ ).not('website_at','is',null).eq('phone_number_id',process.env.WA_PHONE_NUMBER_ID||'').order('last_message_at',{ascending:false,nullsFirst:false}).limit(100)
+ .order('occurred_at',{referencedTable:'latest',ascending:false})
+ .order('created_at',{referencedTable:'latest',ascending:false})
+ .order('id',{referencedTable:'latest',ascending:false})
+ .limit(1,{referencedTable:'latest'})])
  if(conversationsResult.error||templatesResult.error)return json({ok:false,error:'LOAD_FAILED'},500)
- return json({ok:true,ai:Boolean(process.env.OPENAI_API_KEY),configured:configuredWhatsApp(),conversations:conversationsResult.data??[],templates:templatesResult.data??[]})
+ return json({ok:true,viewer:me.id,ai:Boolean(process.env.OPENAI_API_KEY?.trim()),configured:configuredWhatsApp(),conversations:conversationsResult.data??[],templates:templatesResult.data??[]})
 }
 export async function POST(req:NextRequest){
  const me=await guard()
