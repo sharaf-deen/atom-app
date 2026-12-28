@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import ProspectConversionPanel from '@/components/admin/ProspectConversionPanel'
 import ProspectMessageComposer, {
   ProspectTemplateAdmin,
@@ -327,6 +327,13 @@ export default function ProspectsManager({
   const [monthFilter, setMonthFilter] = useState<'all' | string>('all')
   const [reconciliationFilter, setReconciliationFilter] = useState<ReconciliationFilter>('all')
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  useEffect(() => {
+    const id = window.location.hash.slice(10)
+    if (!window.location.hash.startsWith('#prospect-') || !initialProspects.some(row => row.id === id)) return
+    setExpanded(prev => ({ ...prev, [id]: true }))
+    const frame = requestAnimationFrame(() => document.getElementById('prospect-' + id)?.scrollIntoView({ block: 'center' }))
+    return () => cancelAnimationFrame(frame)
+  }, [initialProspects])
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() =>
     Object.fromEntries(
       initialProspects.map((row) => [
@@ -938,6 +945,7 @@ export default function ProspectsManager({
 
           return (
             <article
+              id={'prospect-' + row.id}
               key={row.id}
               className="rounded-2xl border border-[hsl(var(--border))] bg-white p-4 shadow-soft"
             >
