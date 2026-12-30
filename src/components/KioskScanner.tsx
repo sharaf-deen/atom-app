@@ -805,8 +805,15 @@ export default function KioskScanner({ size = 'sm', ratio = '1:1', className, te
       components={{ finder: false }}
       paused={paused}
       styles={{
-        container: { width: '100%', height: '100%' },
-        video: { width: '100%', height: '100%', objectFit: 'cover' },
+        // The dedicated terminal must show the entire camera frame, including
+        // on landscape tablets. The scanner library defaults to a square box
+        // and cover sizing, which crops the camera preview in full screen.
+        container: {
+          width: '100%',
+          height: '100%',
+          ...(terminalLocked ? { aspectRatio: 'auto', minHeight: 0, backgroundColor: '#000' } : {}),
+        },
+        video: { width: '100%', height: '100%', objectFit: terminalLocked ? 'contain' : 'cover' },
       }}
     />
   ) : (
@@ -949,8 +956,8 @@ export default function KioskScanner({ size = 'sm', ratio = '1:1', className, te
           </div>
 
           <div className="mx-auto flex h-full max-w-6xl flex-col px-4 pb-4 pt-20">
-            <div className="flex-1">
-              <div className="relative h-full w-full overflow-hidden rounded-3xl border border-white/20 bg-black shadow-soft">
+            <div className="min-h-0 flex-1">
+              <div className="relative h-full min-h-0 w-full overflow-hidden rounded-3xl border border-white/20 bg-black shadow-soft">
                 {scannerEl}
                 {scannerOverlay}
               </div>
