@@ -275,6 +275,7 @@ export default function KioskScanner({ size = 'sm', ratio = '1:1', className, te
   const mountedRef = useRef(true)
   const resumeTimerRef = useRef<number | null>(null)
   const requestAbortRef = useRef<AbortController | null>(null)
+  const scanBusyRef = useRef(false)
   const requestSeqRef = useRef(0)
   const deviceTagRef = useRef<string>('web-kiosk')
   const lastScanRef = useRef<{ scanKey: string; at: number; params: string } | null>(null)
@@ -298,6 +299,7 @@ export default function KioskScanner({ size = 'sm', ratio = '1:1', className, te
 
   const abortActiveRequest = useCallback(() => {
     requestSeqRef.current += 1
+    scanBusyRef.current = false
     if (requestAbortRef.current) {
       requestAbortRef.current.abort()
       requestAbortRef.current = null
@@ -648,13 +650,16 @@ export default function KioskScanner({ size = 'sm', ratio = '1:1', className, te
 
   const handleScan = useCallback(
     async (codes: Detected[]) => {
-      if (!codes || codes.length === 0 || paused) return
+      if (!codes || codes.length === 0 || paused || scanBusyRef.current || !mountedRef.current) return
       const raw = codes[0]?.rawValue ?? ''
       if (!raw) return
+      // Camera callbacks can arrive before React commits the paused state.
+      scanBusyRef.current = true
 
       let didNavigate = false
       let reqId = requestSeqRef.current
       let controller: AbortController | null = null
+      let timeout: number | null = null
       const maybeId = parseMemberText(raw)
       const scanKey = maybeId ? `atom:${maybeId}` : raw.trim()
       const payload = { code: maybeId ? `atom:${maybeId}` : raw }
@@ -685,17 +690,14 @@ export default function KioskScanner({ size = 'sm', ratio = '1:1', className, te
           return
         }
 
-        abortActiveRequest()
         controller = new AbortController()
         const activeController = controller
         requestAbortRef.current = activeController
         reqId = requestSeqRef.current + 1
         requestSeqRef.current = reqId
-        const timeout = window.setTimeout(() => activeController.abort(), 12000)
+        timeout = window.setTimeout(() => activeController.abort(), 12000)
 
-        let r: Response
-        try {
-          r = await fetch('/api/kiosk/scan', {
+        const r = await fetch('/api/kiosk/scan', {
             method: 'POST',
             cache: 'no-store',
             headers: {
@@ -704,16 +706,16 @@ export default function KioskScanner({ size = 'sm', ratio = '1:1', className, te
             },
             body: JSON.stringify(payload),
             signal: activeController.signal,
-          })
-        } finally {
-          window.clearTimeout(timeout)
-        }
+        })
+        if (requestSeqRef.current !== reqId || !mountedRef.current) return
+        if (activeController.signal.aborted) throw new DOMException('Scan request timed out', 'AbortError')
 
-        if (requestSeqRef.current !== reqId || activeController.signal.aborted) {
-          return
-        }
-
-        const j: ScanResponse = await r.json().catch(() => ({ ok: false, message: 'Invalid response' }))
+        const j: ScanResponse = await r.json().catch((error: unknown) => {
+          if (activeController.signal.aborted) throw error
+          return { ok: false, message: 'Invalid response' }
+        })
+        if (requestSeqRef.current !== reqId || !mountedRef.current) return
+        if (activeController.signal.aborted) throw new DOMException('Scan request timed out', 'AbortError')
         const requestId = String(j?.request_id || r.headers.get('x-request-id') || '').trim() || null
 
         if (!r.ok || !j.ok) {
@@ -734,7 +736,8 @@ export default function KioskScanner({ size = 'sm', ratio = '1:1', className, te
         router.push(`/scan/result?${sp.toString()}`)
         didNavigate = true
       } catch (e) {
-        const aborted = e instanceof DOMException && e.name === 'AbortError'
+        if (requestSeqRef.current !== reqId || !mountedRef.current) return
+        const aborted = controller?.signal.aborted || (e instanceof DOMException && e.name === 'AbortError')
         if (aborted) {
           if (requestSeqRef.current !== reqId || !mountedRef.current) return
           if (!online || (typeof navigator !== 'undefined' && !navigator.onLine)) {
@@ -754,19 +757,22 @@ export default function KioskScanner({ size = 'sm', ratio = '1:1', className, te
             : classifyCameraError(e)
         )
       } finally {
+        if (timeout !== null) window.clearTimeout(timeout)
         if (requestAbortRef.current === controller) {
           requestAbortRef.current = null
         }
-        if (didNavigate || !online) return
+        if (requestSeqRef.current !== reqId || !mountedRef.current || didNavigate || !online) return
         clearResumeTimer()
         resumeTimerRef.current = window.setTimeout(() => {
+          resumeTimerRef.current = null
+          scanBusyRef.current = false
           setPaused(false)
           setStatus('idle')
           setMsg(kioskMode ? 'Ready for next member' : 'Ready')
         }, 1500)
       }
     },
-    [abortActiveRequest, clearResumeTimer, fullScreen, kioskMode, online, paused, repeatCooldownMs, router, terminalLocked]
+    [clearResumeTimer, fullScreen, kioskMode, online, paused, repeatCooldownMs, router, terminalLocked]
   )
 
   function retryNow() {
