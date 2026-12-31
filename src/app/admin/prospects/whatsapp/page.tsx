@@ -6,9 +6,7 @@ export default async function WhatsAppInboxPage(){
  const me=await getSessionUserCached()
  if(!me)redirect('/login?next=/admin/prospects/whatsapp')
  if(me.role !== 'super_admin')return <main className="p-8">Access denied.</main>
- return <main className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
- <h1 className="text-2xl font-semibold">WhatsApp Business Inbox</h1>
- <p className="text-sm text-slate-600">Meta Cloud API · Optional guided menus. AI drafts require human review. No AI auto-replies or campaigns. Delivery statuses come from Meta webhooks.</p>
+ return <main className="mx-auto max-w-7xl px-3 py-2 sm:p-6">
  <WhatsAppInbox/>
  </main>
 }
