@@ -2,6 +2,15 @@ import {plan,groups,Profile} from './waMenus'
 import {whatsappGraphVersion} from './whatsappCloud'
 import type {createSupabaseAdminClient} from './supabaseAdmin'
 type DB=ReturnType<typeof createSupabaseAdminClient>
+// ATOM stores Cairo calendar dates and wall times separately. UTC here prevents a second timezone shift.
+export function sessionLine(row:{session_date:string;start_time:string;uniform_snapshot:string|null},language:string){
+ const locale=language==='ar'?'ar-EG':language==='fr'?'fr-FR':'en-US'
+ const when=new Date(row.session_date+'T'+row.start_time.slice(0,5)+':00Z')
+ const day=when.toLocaleDateString(locale,{timeZone:'UTC',weekday:'long',month:'long',day:'numeric'})
+ const time=when.toLocaleTimeString(locale,{timeZone:'UTC',hour:'numeric',minute:'2-digit',hour12:language!=='fr'})
+ const uniform=row.uniform_snapshot==='nogi'?' · No-Gi':row.uniform_snapshot==='gi'?' · Gi':''
+ return day+' — '+time+uniform
+}
 async function facts(db:DB,choice:string,p:Profile):Promise<string[]>{
  if(choice==='fees'){
    const {data}=await db.from('packages_pricing').select('name,price_egp').eq('type','membership').eq('is_active',true).order('sort_order').limit(10)
@@ -9,11 +18,11 @@ async function facts(db:DB,choice:string,p:Profile):Promise<string[]>{
  }
  if(p.intent!=='times'||!groups[p.group]||!['beginner','experienced'].includes(choice))return []
  const cairo=(n:number)=>new Date(Date.now()+86400000*n).toLocaleDateString('sv-SE',{timeZone:'Africa/Cairo'})
- const {data}=await db.from('schedule_training_sessions').select('session_date,start_time,level_snapshot')
+ const {data}=await db.from('schedule_training_sessions').select('session_date,start_time,level_snapshot,uniform_snapshot')
  .eq('status','scheduled').eq('activity_type_snapshot','jiu_jitsu').like('name_snapshot',groups[p.group]+'%')
  .gt('session_date',cairo(0)).lte('session_date',cairo(7)).order('session_date').order('start_time').limit(40)
  return (data||[]).filter(r=>r.level_snapshot==='All Levels'||(choice==='beginner'?r.level_snapshot==='Beginners':/^Intermediate/.test(r.level_snapshot)))
- .slice(0,8).map(r=>r.session_date+' · '+String(r.start_time).slice(0,5))
+ .slice(0,8).map(r=>sessionLine(r,p.language))
 }
 export async function respond(db:DB,number:string,sender:string,message:any,linked:boolean){
  const reply=message.type==='interactive'?message.interactive?.list_reply:null
@@ -33,17 +42,21 @@ export async function respond(db:DB,number:string,sender:string,message:any,link
  if(choice==='start'&&turns.length!==1)return
  const p=c.menu_profile as Profile
  const result=plan(choice,p,cfg?.labels||{},await facts(db,choice,p))
- const {data:id,error:reserve}=await db.rpc('atom_wa_menu_reserve',{
+ const handoff=choice==='team'||choice==='request'
+ const args={
    p_input:turns[0].id,p_parent:message.context?.id||null,p_choice:choice,p_profile:result.profile,
-   p_body:result.body,p_options:result.keys
- })
+   p_body:result.body
+ }
+ const {data:id,error:reserve}=handoff?await db.rpc('atom_wa_handoff',args):
+   await db.rpc('atom_wa_menu_reserve',{...args,p_options:result.keys})
  if(reserve)throw reserve
  if(!id)return
  let status:Record<string,string>={status:'failed',error_code:'SEND_OUTCOME_UNKNOWN'}
  try{
    const res=await fetch('https://graph.facebook.com/'+whatsappGraphVersion()+'/'+encodeURIComponent(number)+'/messages',{
      method:'POST',headers:{Authorization:'Bearer '+process.env.WA_ACCESS_TOKEN,'Content-Type':'application/json'},
-     body:JSON.stringify({messaging_product:'whatsapp',to:sender,type:'interactive',interactive:result.interactive}),
+     body:JSON.stringify({messaging_product:'whatsapp',to:sender,...(handoff?
+       {type:'text',text:{preview_url:false,body:result.body}}:{type:'interactive',interactive:result.interactive})}),
      signal:AbortSignal.timeout(6000)
    })
    const data=await res.json()

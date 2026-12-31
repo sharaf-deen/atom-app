@@ -5,7 +5,7 @@ import {useCallback,useEffect,useRef,useState} from 'react'
 type Message={id:string;body:string;direction:string;status:string;occurred_at:string;message_type:string;error_code:string|null}
 type Conversation={
   id:string;wa_id:string;display_name:string|null;prospect_id:string|null
-  last_inbound_at:string|null;last_message_at:string|null
+  pending_handoff:string|null;menu_profile:{handoff?:string};last_inbound_at:string|null;last_message_at:string|null
   prospects:{full_name:string;status:string;next_follow_up_at:string|null}|null
   latest:Pick<Message,'id'|'direction'|'status'|'body'>[]
 }
@@ -103,15 +103,28 @@ export default function WhatsAppInbox(){
   },[id])
 
   const unread=(r:Conversation)=>r.latest[0]?.direction==='inbound' && seen[r.id]!==r.latest[0].id
-  const pending=(r:Conversation)=>r.latest[0]?.direction==='inbound'||r.latest[0]?.status==='failed'
+  const handoffLabel=(r:Conversation)=>r.menu_profile?.handoff==='request'?'Trial Requested':'Team requested'
+  const pending=(r:Conversation)=>!!r.pending_handoff||r.latest[0]?.direction==='inbound'||r.latest[0]?.status==='failed'
   const visible=rows.filter(r=>{
     const term=query.trim().toLowerCase()
     const digits=term.replace(/\D/g,'')
-    return (filter==='All'||(filter==='Unread'?unread(r):pending(r))) &&
+    return (filter==='All'||(filter==='Unread'?unread(r):filter==='Handoffs'?!!r.pending_handoff:pending(r))) &&
       ([nameOf(r),r.display_name,clean(r.latest[0]?.body||'')].join(' ').toLowerCase().includes(term)||
         (digits && r.wa_id.includes(digits)))
   })
   const count=rows.filter(unread).length
+  async function handleTask(){
+    if(!selected?.pending_handoff||busy||!window.confirm('Close this inbox task? Menus stay paused. Update booking and follow-up separately in Prospects.'))return
+    setBusy('task');setError('')
+    try{
+      const res=await fetch(api+'/menus?id='+encodeURIComponent(selected.id),{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:selected.pending_handoff})
+      })
+      if(!res.ok)throw Error()
+      window.dispatchEvent(new Event('atom:notifications:changed'))
+    }catch{setError('Could not close this task. Check the latest conversation.')}
+    finally{await refresh();setBusy('')}
+  }
   async function submit(suggest:boolean){
     if(!selected||!canReply||!current||busy)return
     if(suggest && (last.direction!=='inbound'||last.message_type!=='text'||draft.text))return
@@ -147,7 +160,7 @@ export default function WhatsAppInbox(){
     <div className="grid items-start gap-4 md:grid-cols-[minmax(240px,1fr)_minmax(0,2fr)]">
       <section className="min-w-0 space-y-3 rounded-2xl border bg-white p-3">
         <input type="search" aria-label="Search conversations" placeholder="Name, phone or latest message" value={query} onChange={e=>setQuery(e.target.value)} className="w-full rounded-lg border p-2 text-sm"/>
-        <div className="flex flex-wrap gap-1">{['All','Unread','Needs reply'].map(f=>
+        <div className="flex flex-wrap gap-1">{['All','Unread','Needs reply','Handoffs'].map(f=>
           <button key={f} aria-pressed={filter===f} onClick={()=>setFilter(f)} className={'rounded-full px-3 py-1 text-xs '+(filter===f?'bg-slate-900 text-white':'bg-slate-100')}>{f}</button>)}</div>
         <div className="max-h-[55vh] space-y-1 overflow-y-auto">
           {box&&!visible.length&&<p className="p-3 text-sm">No matching conversations.</p>}
@@ -159,6 +172,7 @@ export default function WhatsAppInbox(){
               setId(r.id);setMessages([]);setError('');setNotice('');setLanguage('auto')
             }}>
             <span className="flex items-center justify-between gap-2"><strong className="truncate">{nameOf(r)}</strong>
+              {r.pending_handoff&&<strong className="text-cyan-800">{handoffLabel(r)}</strong>}
               {unread(r)&&<span className="rounded-full bg-emerald-700 px-2 text-xs text-white">New</span>}</span>
             <span className="block truncate text-xs text-slate-500">+{r.wa_id} · {date(r.last_message_at)}</span>
             <span className="block truncate" dir="auto">{drafts[r.id]?.text?'Draft · '+drafts[r.id].text:clean(r.latest[0]?.body||'')||'Attachment'}</span>
@@ -172,7 +186,12 @@ export default function WhatsAppInbox(){
             <div><h2 className="font-semibold">{nameOf(selected)}</h2><p className="text-xs">+{selected.wa_id} · {canReply?'Reply window open':'Free-form replies closed'}</p></div>
             {selected.prospect_id&&<a target="_blank" rel="noopener noreferrer" className={button} href={'/admin/prospects#prospect-'+selected.prospect_id}>Prospect & follow-up ↗</a>}
           </div>
-          <MenuControls id={id} key={id+last?.id}/>
+          <MenuControls id={id} key={id+last?.id+selected.pending_handoff}/>
+          {selected.pending_handoff&&<div className="rounded-xl bg-cyan-50 p-3 text-sm">
+            <strong>{handoffLabel(selected)}</strong> · Menus paused. Follow up personally.
+            {!selected.prospect_id&&<p>Check for duplicate contacts before linking a prospect.</p>}
+            <button className={button+' ml-2 bg-white'} disabled={!!busy} onClick={()=>void handleTask()}>Mark handled</button>
+          </div>}
           {selected.prospects&&<p className="text-xs text-slate-600">{selected.prospects.status.replace(/_/g,' ')} · {selected.prospects.next_follow_up_at?'Follow-up '+date(selected.prospects.next_follow_up_at):'No follow-up scheduled'}</p>}
           <div ref={pane} onScroll={e=>{const el=e.currentTarget;nearBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<60}} className="max-h-[42vh] space-y-2 overflow-auto rounded-xl bg-slate-50 p-3">
             {!last&&<small>Loading messages…</small>}

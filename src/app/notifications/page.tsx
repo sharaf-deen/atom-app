@@ -1,6 +1,7 @@
 export const dynamic='force-dynamic'
 export const revalidate=0
 
+import {createSupabaseAdminClient} from '@/lib/supabaseAdmin'
 import { redirect } from 'next/navigation'
 import { getSessionUser } from '@/lib/session'
 import PageHeader from '@/components/layout/PageHeader'
@@ -21,12 +22,19 @@ export default async function NotificationsPage({searchParams}:Props){
   const hasInbox=hasVisibleNotificationInbox(me.role)
   const thread=one(searchParams?.thread)||one(searchParams?.discussion)||null
 
+  const tasks=me.role==='super_admin'&&process.env.WA_PHONE_NUMBER_ID
+    ?await createSupabaseAdminClient().from('crm_whatsapp_conversations').select('id',{head:true,count:'exact'})
+      .eq('phone_number_id',process.env.WA_PHONE_NUMBER_ID).not('website_at','is',null).not('pending_handoff','is',null)
+    :null
   return <main>
     <PageHeader
       title={canManage?'Notifications':'Discussions'}
       subtitle={canManage?'Manage your inbox, sent messages and member replies in one place.':'Read your ATOM messages and updates.'}
     />
     <Section className="space-y-4">
+      {!!tasks?.count&&<a className="block rounded-xl border border-cyan-200 bg-cyan-50 p-4 font-medium text-cyan-900" href="/admin/prospects/whatsapp">
+        WhatsApp · {tasks.count} pending trial or team requests · Open inbox →
+      </a>}
       {canManage
         ?<NotificationsWorkspace hasInbox={hasInbox}/>
         :hasInbox

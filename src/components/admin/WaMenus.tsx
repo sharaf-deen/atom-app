@@ -10,7 +10,7 @@ async function request(path:string,body?:unknown){
 }
 export function MenuControls({id}:{id:string}){
  const path=api+'?id='+encodeURIComponent(id)
- const [info,set]=useState<{menu_mode:string;menu_profile:Record<string,string>}>()
+ const [info,set]=useState<{pending_handoff:string|null;menu_mode:string;menu_profile:Record<string,string>}>()
  const [busy,lock]=useState(false)
  const [error,warn]=useState(false)
  useEffect(()=>{let live=true
@@ -23,7 +23,7 @@ export function MenuControls({id}:{id:string}){
    try{set(await request(path,{mode}));warn(false)}catch{warn(true)}finally{lock(false)}
  }
  return <div className="flex flex-wrap items-center gap-2 text-xs">
-   {info&&<><label>Guided menus <select className={btn} disabled={busy} value={info.menu_mode} onChange={e=>void change(e.target.value)}>
+   {info&&<><label>Guided menus <select className={btn} disabled={busy||!!info.pending_handoff} value={info.menu_mode} onChange={e=>void change(e.target.value)}>
      <option value="inherit">Use general setting</option><option value="paused">Paused · human only</option><option value="test">Test on this chat</option>
    </select></label>
    {Object.entries(info.menu_profile).filter(([k])=>k!=='handoff'||info.menu_mode==='paused').map(([k,v])=><span className="rounded-full bg-slate-100 px-2 py-1" key={k}>{k} · {labels[v]?.[0]||v}</span>)}</>}
@@ -57,7 +57,7 @@ export function MenuSettings(){
  <section className="rounded-xl bg-emerald-50 p-4">
  <button className={btn} onClick={()=>show(plan('start',{},cfg.labels))}>Restart preview</button>
  <p className="my-2 text-xs">Preview only · Live prices and schedules omitted</p>
- <p dir="auto">{preview.keys.length?preview.body:'Handed to the team'}</p>
+ <p className="whitespace-pre-wrap" dir="auto">{preview.body}</p>
  {preview.interactive.action.sections[0].rows.map(r=><button key={r.id} className={btn+' m-1'} onClick={()=>show(plan(r.id,preview.profile,cfg.labels))}>{r.title}</button>)}
  </section></div>
  <button className={btn} onClick={()=>void save()}>Save menus</button>
