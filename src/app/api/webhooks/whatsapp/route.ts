@@ -1,3 +1,4 @@
+import {respond} from '@/lib/waMenuDelivery'
 import {readWebCode} from '@/lib/waWebsite'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -45,7 +46,8 @@ export async function POST(req:NextRequest){
      if(!Number.isFinite(time)||time<=0||time*1000>Date.now()+60000){counts.invalidMessage++;continue}
      const at=new Date(time*1000).toISOString()
      const displayName=String((value.contacts??[]).find((x:any)=>waDigits(x.wa_id)===sender)?.profile?.name??'').slice(0,180)
-     const body=incomingText(message)
+     const body=message.type==='interactive' && message.interactive?.list_reply?.title
+       ?String(message.interactive.list_reply.title).slice(0,100):incomingText(message)
      const ref=message.type==='text'?readWebCode(body,secret):null
      stage='inbound_rpc'
      const {data,error}: {data: unknown; error: unknown}=await admin.rpc('atom_wa_web_inbound',{
@@ -55,6 +57,10 @@ export async function POST(req:NextRequest){
      })
      if(error)throw error
      counts.inbound++
+     if(data==='saved'){
+       try{await respond(admin,numberId,sender,message,Boolean(ref))}
+       catch{console.error('WhatsApp menu unavailable. Inbound saved.')}
+     }
      switch(data){
        case 'saved': case 'duplicate': case 'unattributed': case 'used': case 'older': case 'invalid': counts[data]++; break
        default: counts.unknownResult++
