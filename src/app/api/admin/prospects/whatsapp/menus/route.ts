@@ -12,10 +12,16 @@ async function handle(req:Request,write:boolean){
  const input=write?await req.json().catch(()=>null):null
  if(write&&(!input||req.headers.get('content-type')!=='application/json'))return fail(400)
  if(q){
+   if(write&&input.task){
+     if(![q,input.task].every(v=>typeof v==='string'&&/^[a-f0-9-]{36}$/i.test(v)))return fail(400)
+     const {data,error}=await db.rpc('atom_wa_handle_task',{p_chat:q,p_number:phone,p_task:input.task})
+     if(error||!data)return fail(409)
+     return Response.json({ok:true})
+   }
    if(!/^[a-f0-9-]{36}$/i.test(q)||write&&!['inherit','paused','test'].includes(input.mode))return fail(400)
    const table=db.from('crm_whatsapp_conversations')
-   const fields='menu_mode,menu_profile'
-   const request=write?table.update({menu_mode:input.mode}).select(fields):table.select(fields)
+   const fields='menu_mode,menu_profile,pending_handoff'
+   const request=write?table.update({menu_mode:input.mode}).is('pending_handoff',null).select(fields):table.select(fields)
    const {data,error}=await request.eq('id',q).eq('phone_number_id',phone).not('website_at','is',null).single()
    if(error||!data)return fail(404)
    return Response.json(data)

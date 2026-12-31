@@ -19,7 +19,7 @@ export type ProspectRow = {
   email_normalized: string | null
   phone: string | null
   phone_digits: string | null
-  status: 'new' | 'contacted' | 'awaiting_reply' | 'trial_booked' | 'trial_completed' | 'joined' | 'lost'
+  status: 'new' | 'contacted' | 'awaiting_reply' | 'trial_requested' | 'trial_booked' | 'trial_completed' | 'joined' | 'lost'
   lost_reason: 'no_response' | 'not_interested' | 'invalid' | 'spam' | 'other' | null
   assigned_to: string | null
   next_follow_up_at: string | null

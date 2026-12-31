@@ -94,6 +94,7 @@ const STATUS_LABELS: Record<ProspectStatus, string> = {
   new: 'New',
   contacted: 'Contacted',
   awaiting_reply: 'Awaiting reply',
+  trial_requested: 'Trial Requested',
   trial_booked: 'Trial booked',
   trial_completed: 'Trial completed',
   joined: 'Joined',
@@ -124,6 +125,7 @@ function statusClass(status: ProspectStatus) {
   if (status === 'new') return 'border-amber-200 bg-amber-50 text-amber-900'
   if (status === 'contacted') return 'border-sky-200 bg-sky-50 text-sky-800'
   if (status === 'awaiting_reply') return 'border-indigo-200 bg-indigo-50 text-indigo-800'
+  if (status === 'trial_requested') return 'border-cyan-200 bg-cyan-50 text-cyan-800'
   if (status === 'trial_booked') return 'border-violet-200 bg-violet-50 text-violet-800'
   if (status === 'trial_completed') return 'border-emerald-200 bg-emerald-50 text-emerald-800'
   if (status === 'joined') return 'border-green-200 bg-green-50 text-green-800'
@@ -409,7 +411,7 @@ export default function ProspectsManager({
 
   const pipelineCounts = useMemo(() => ({
     new: prospects.filter((row) => row.status === 'new').length,
-    followUp: prospects.filter((row) => ['contacted', 'awaiting_reply', 'trial_completed'].includes(row.status)).length,
+    followUp: prospects.filter((row) => ['contacted', 'awaiting_reply', 'trial_requested', 'trial_completed'].includes(row.status)).length,
     trial: prospects.filter((row) => row.status === 'trial_booked').length,
     joined: prospects.filter((row) => row.status === 'joined').length,
     lost: prospects.filter((row) => row.status === 'lost').length,

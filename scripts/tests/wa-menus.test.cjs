@@ -44,5 +44,33 @@ test('menu tracks only a new attributed thread, MENU or a contextual list reply'
  await pick('en','wrong');await pick('fees','prior');assert.equal(sends,2)
  await pick('en','prior');assert.equal(sends,3)
  reserved=false;await run('menu');assert.equal(sends,3)
- reserved=true;mode='paused';await run('menu');assert.equal(sends,3)
+ reserved=true
+ turns[1].menu_options=['request','team']
+ const sent=[]
+ global.fetch=async(url,o)=>{sent.push(JSON.parse(o.body));return Response.json({messages:[{id:'receipt'}]})}
+ db.rpc=async(name,args)=>{assert.equal(name,'atom_wa_handoff');return {data:args.p_choice==='request'?'ack':null}}
+ await pick('request','prior')
+ await pick('team','prior')
+ assert.equal(sent.length,1)
+ assert.equal(sent[0].type,'text')
+ assert.match(sent[0].text.body,/received your trial/)
+ assert.equal(sent[0].interactive,undefined)
+ mode='paused';await run('menu');assert.equal(sends,3)
+})
+test('schedule in local wall time with uniform, venue and shortcuts, localized handoffs',()=>{
+ const {sessionLine}=load('src/lib/waMenuDelivery.ts',{'./waMenus':menus,'./whatsappCloud':{}})
+ const row={session_date:'2027-01-02',start_time:'19:30:00',uniform_snapshot:'nogi'}
+ for(const [language,pattern] of [['en',/Saturday, January 2 — 7:30 PM/],['fr',/samedi 2 janvier — 19:30/],['ar',/السبت/]]){
+   const line=sessionLine(row,language)
+   assert.match(line,pattern)
+   assert.match(line,/No-Gi$/)
+   assert.match(sessionLine({...row,uniform_snapshot:'gi'},language),/ · Gi$/)
+   assert.doesNotMatch(sessionLine({...row,uniform_snapshot:'none'},language),/Gi/)
+   const r=plan('beginner',{group:'kids',intent:'times',language},{},[line])
+   assert.ok(r.body.includes(line)&&r.body.includes(labels.address[menus.languages.indexOf(language)]))
+   assert.deepEqual(r.keys,['request','fees','back','team'])
+   const ack=plan('request',r.profile)
+   assert.ok(ack.body.includes(labels.kids[menus.languages.indexOf(language)]))
+   assert.notEqual(ack.body,plan('team',r.profile).body)
+ }
 })

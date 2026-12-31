@@ -2,6 +2,7 @@ export const PROSPECT_STATUSES = [
   'new',
   'contacted',
   'awaiting_reply',
+  'trial_requested',
   'trial_booked',
   'trial_completed',
   'joined',

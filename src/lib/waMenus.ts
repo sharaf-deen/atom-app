@@ -30,6 +30,7 @@ export function plan(choice:string,previous:Profile,custom:typeof labels={},fact
  if(languages.includes(choice))profile.language=choice
  const i=Math.max(0,languages.indexOf(profile.language))
  const t=(k:string)=>custom[k]?.[i]||labels[k][i]
+ const summary=()=>[profile.group,profile.level].filter(k=>labels[k]).map(t).join(' · ')
  let body=t('home'),keys=['fees','times','trial','location','private','gear','lang','team']
  if(['start','menu','lang'].includes(choice)){
    body=t('start');keys=[...languages,'team']
@@ -42,12 +43,34 @@ export function plan(choice:string,previous:Profile,custom:typeof labels={},fact
    if(['beginner','experienced'].includes(choice))profile.level=choice
    else profile.intent=choice
    keys=['back','team']
-   if(profile.intent==='trial'){body=t('visit');keys.unshift('request')}
-   else if(['fees','times'].includes(profile.intent)){
-     body=[...(facts.length?[t(profile.intent==='fees'?'rates':'sessions'),...facts]:[]),t('check')].join('\n')
+   if(profile.intent==='trial'){body=summary()+'\n\n'+t('visit');keys.unshift('request')}
+   else if(profile.intent==='times'){
+     const empty=['No upcoming classes found this week.','Aucun cours trouvé dans les sept prochains jours.','مفيش حصص ظاهرة في السبع أيام الجاية.'][i]
+     const heading='🥋 *ATOM · '+summary()+'*'
+     const times=facts.length?['📅 '+t('sessions'),...facts].join('\n'):empty
+     body=[heading,times,'📍 '+t('address'),t('check')].join('\n\n')
+     keys.unshift('request','fees')
+   }else if(profile.intent==='fees'){
+     body=[...(facts.length?[t('rates'),...facts]:[]),t('check')].join('\n')
      keys.unshift('trial')
    }else body=t(({gear:'equipment',location:'address',private:'pt'} as Profile)[choice]||'check')
- }else if(choice==='team'||choice==='request'){profile.handoff=choice;keys=[]}
+ }else if(choice==='team'||choice==='request'){
+   profile.handoff=choice
+   keys=[]
+   body=choice==='team'?[
+     'Thank you! Your message is with the ATOM team. We’ll reply here on WhatsApp.',
+     'Merci ! Ton message a été transmis à l’équipe ATOM. On te répondra ici sur WhatsApp.',
+     'شكراً! رسالتك وصلت لفريق أتوم وهنرد عليك هنا على واتساب.'
+   ][i]:[
+     '🥋 Thank you for choosing ATOM! We received your trial class request.',
+     '🥋 Merci d’avoir choisi ATOM ! Nous avons reçu ta demande de cours d’essai.',
+     '🥋 شكراً لاختيارك أتوم! استلمنا طلب الحصة التجريبية.'
+   ][i]+'\n\n' + summary() + '\n\n'+[
+     'Our team will contact you here to confirm the date and availability. No class has been booked yet.',
+     'L’équipe te recontactera ici pour confirmer la date et les places disponibles. Le cours n’est pas encore réservé.',
+     'فريقنا هيتواصل معاك هنا عشان نتأكد من الميعاد والأماكن المتاحة. الحجز لسه مش مؤكد.'
+   ][i]
+ }
  const rows=keys.map(id=>({id,title:t(id)}))
  return {profile,keys,body,interactive:{type:'list',body:{text:body},action:{button:['Choose','Choisir','اختار'][i],sections:[{rows}]}}}
 }
