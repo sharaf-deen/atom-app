@@ -1,4 +1,5 @@
 'use client'
+import {MenuControls,MenuSettings} from './WaMenus'
 import {useCallback,useEffect,useRef,useState} from 'react'
 
 type Message={id:string;body:string;direction:string;status:string;occurred_at:string;message_type:string;error_code:string|null}
@@ -140,6 +141,7 @@ export default function WhatsAppInbox(){
       <span role="status">{count} unread on this device · {updated?'Updated '+updated+' Cairo':'Loading…'}</span>
       <button className={button} onClick={()=>void refresh()}>Refresh</button>
     </div>
+    <MenuSettings/>
     {syncError&&<p role="alert">Sync interrupted. Refresh or sign in again before sending.</p>}
     {box&&!box.configured&&<p role="alert">WhatsApp sending is unavailable.</p>}
     <div className="grid items-start gap-4 md:grid-cols-[minmax(240px,1fr)_minmax(0,2fr)]">
@@ -170,6 +172,7 @@ export default function WhatsAppInbox(){
             <div><h2 className="font-semibold">{nameOf(selected)}</h2><p className="text-xs">+{selected.wa_id} · {canReply?'Reply window open':'Free-form replies closed'}</p></div>
             {selected.prospect_id&&<a target="_blank" rel="noopener noreferrer" className={button} href={'/admin/prospects#prospect-'+selected.prospect_id}>Prospect & follow-up ↗</a>}
           </div>
+          <MenuControls id={id} key={id+last?.id}/>
           {selected.prospects&&<p className="text-xs text-slate-600">{selected.prospects.status.replace(/_/g,' ')} · {selected.prospects.next_follow_up_at?'Follow-up '+date(selected.prospects.next_follow_up_at):'No follow-up scheduled'}</p>}
           <div ref={pane} onScroll={e=>{const el=e.currentTarget;nearBottom.current=el.scrollHeight-el.scrollTop-el.clientHeight<60}} className="max-h-[42vh] space-y-2 overflow-auto rounded-xl bg-slate-50 p-3">
             {!last&&<small>Loading messages…</small>}
