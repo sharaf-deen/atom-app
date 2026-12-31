@@ -27,11 +27,11 @@ test('menu tracks only a new attributed thread, MENU or a contextual list reply'
  const original=global.fetch,old=process.env.WA_ACCESS_TOKEN
  t.after(()=>{global.fetch=original;if(old===undefined)delete process.env.WA_ACCESS_TOKEN;else process.env.WA_ACCESS_TOKEN=old})
  process.env.WA_ACCESS_TOKEN='fake'
- let sends=0,mode='inherit',reserved=true,turns=[{id:'input',provider_message_id:'one'}],final
+ let enabled=false,sends=0,mode='inherit',reserved=true,turns=[{id:'input',provider_message_id:'one'}],final
  global.fetch=async(url,o)=>{sends++;assert.equal(JSON.parse(o.body).type,'interactive');return Response.json({messages:[{id:'sent'}]})}
  const {respond}=load('src/lib/waMenuDelivery.ts',{'./waMenus':menus,'./whatsappCloud':{whatsappGraphVersion:()=> 'v27.0'}})
  const db={from(table){
-  const data=table.endsWith('conversations')?{id:'thread',menu_mode:mode,menu_profile:{}}:table.endsWith('settings')?{enabled:false}:turns
+  const data=table.endsWith('conversations')?{id:'thread',menu_mode:mode,menu_profile:{}}:table.endsWith('settings')?{enabled}:turns
   return new Proxy({data},{get(obj,k,p){if(k==='then')return;if(k==='data')return data;if(k==='error')return null;return v=>{if(k==='update')final=v;return p}}})
  },rpc:async()=>({data:reserved?'out':null})}
  const run=(text,linked=false,extra={})=>respond(db,'number','sender',{type:'text',id:'one',text:{body:text},...extra},linked)
@@ -55,7 +55,16 @@ test('menu tracks only a new attributed thread, MENU or a contextual list reply'
  assert.equal(sent[0].type,'text')
  assert.match(sent[0].text.body,/received your trial/)
  assert.equal(sent[0].interactive,undefined)
- mode='paused';await run('menu');assert.equal(sends,3)
+ enabled=true
+ mode='paused';await run('menu');assert.equal(sent.length,1)
+ mode='inherit'
+ db.rpc=async(name)=>{assert.equal(name,'atom_wa_menu_reserve');return {data:'out'}}
+ await run('hello',true);await run('ordinary text');assert.equal(sent.length,1)
+ turns.length=1
+ await run('hello');assert.equal(sent.length,1)
+ await run('hello',true);assert.equal(sent.length,2)
+ assert.equal(sent[1].type,'interactive')
+ assert.deepEqual(sent[1].interactive.action.sections[0].rows.map(r=>r.id),['en','fr','ar','team'])
 })
 test('schedule in local wall time with uniform, venue and shortcuts, localized handoffs',()=>{
  const {sessionLine}=load('src/lib/waMenuDelivery.ts',{'./waMenus':menus,'./whatsappCloud':{}})

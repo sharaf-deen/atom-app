@@ -21,7 +21,7 @@ export async function GET(req:NextRequest){
   const {data:owned}=await admin.from('crm_whatsapp_conversations').select('id').eq('id',conversationId)
     .eq('phone_number_id',process.env.WA_PHONE_NUMBER_ID||'').not('website_at','is',null).maybeSingle()
   if(!owned)return json({ok:false,error:'NOT_FOUND'},404)
-  const {data,error}=await admin.from('crm_whatsapp_messages').select('id,body,direction,message_type,status,occurred_at,error_code')
+  const {data,error}=await admin.from('crm_whatsapp_messages').select('id,body,direction,message_type,status,occurred_at,error_code,client_request_id')
     .eq('conversation_id',conversationId).order('occurred_at',{ascending:false}).order('created_at',{ascending:false}).order('id',{ascending:false}).limit(150)
   if(error)return json({ok:false,error:'LOAD_FAILED'},500)
   return json({ok:true,messages:(data??[]).reverse()})
@@ -49,13 +49,20 @@ export async function POST(req:NextRequest){
  return json({ok:false,error:'INVALID_SEND_REQUEST'},400)
  const admin=createSupabaseAdminClient()
  const {data:conv,error:lookupError}=await admin.from('crm_whatsapp_conversations')
- .select('id,wa_id,last_inbound_at,phone_number_id').eq('id',id).not('website_at','is',null).maybeSingle()
+ .select('id,wa_id,last_inbound_at,phone_number_id,pending_handoff').eq('id',id).not('website_at','is',null).maybeSingle()
  if(lookupError||!conv)return json({ok:false,error:'CONVERSATION_NOT_FOUND'},404)
  if(conv.phone_number_id!==process.env.WA_PHONE_NUMBER_ID)return json({ok:false,error:'PHONE_NUMBER_MISMATCH'},409)
  const last=new Date(conv.last_inbound_at??0).getTime()
  // Send only in an active 24h service window; out-of-window templates need a separate opt-in workflow.
  if(!last || Date.now()-last>=23*3600000 || last>Date.now()+60000)
  return json({ok:false,error:'CUSTOMER_SERVICE_WINDOW_CLOSED',details:'Only approved templates with opt-in can be sent outside the WhatsApp service window.'},409)
+ // The reviewer may have had a tab open while another operator replied.
+ if(body.reply_to_id!==undefined){
+   const {data:latest,error:readError}=await admin.from('crm_whatsapp_messages').select('id')
+     .eq('conversation_id',id).order('occurred_at',{ascending:false}).order('created_at',{ascending:false}).order('id',{ascending:false}).limit(1).maybeSingle()
+   if(readError||!latest||latest.id!==body.reply_to_id||conv.pending_handoff!==body.pending_handoff)
+     return json({ok:false,error:'STALE_REPLY',details:'Conversation changed. Refresh and review before sending.'},409)
+ }
  // Reserve a unique client request ID before invoking Meta to prevent double-click and retry duplicates.
  const {data:reservation,error:reserveError}=await admin.from('crm_whatsapp_messages').insert({
  conversation_id:id,client_request_id:key,direction:'outbound',message_type:'text',body:text,

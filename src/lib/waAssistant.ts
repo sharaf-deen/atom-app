@@ -23,3 +23,14 @@ export function quickReply(text: string, language: string, rates: Rate[]) {
   if(lang==='fr') return schedule?'Quel âge et quel niveau a la personne qui souhaite pratiquer ? Je pourrai vérifier les horaires adaptés.':'Bienvenue chez ATOM 👋 Quel âge a la personne intéressée et a-t-elle déjà pratiqué le jiu-jitsu ?'
   return schedule?'Could you share the student’s age and experience so I can check suitable class times?':'Welcome to ATOM 👋 How old is the student, and have they tried Jiu-Jitsu before?'
 }
+
+// A trial acknowledgement is a system message keyed to the inbound selection.
+// A later personal reply, a team request or a closed task must never trigger it.
+export function isTrialReceipt(
+  chat: {pending_handoff?:string|null; menu_profile?:{handoff?:string}|null} | undefined,
+  latest: {client_request_id?:string|null; direction:string; message_type:string; status:string} | undefined
+) {
+  return !!chat?.pending_handoff && chat.menu_profile?.handoff==='request' &&
+    latest?.direction==='outbound' && latest.message_type==='text' &&
+    latest.client_request_id===chat.pending_handoff && latest.status!=='sending'
+}
