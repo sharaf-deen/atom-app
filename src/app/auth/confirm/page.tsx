@@ -58,6 +58,15 @@ function ConfirmInner() {
         setStatus('loading')
         setMsg('Validating link…')
 
+        // Recovery must be verified on the password form itself. If we create a
+        // scan_terminal session here, the locked kiosk layout redirects /reset
+        // to /scan before the user can choose a new password.
+        if (type === 'recovery' && nextPath === '/reset') {
+          const recoveryParams = new URLSearchParams({ type: 'recovery', token_hash: tokenHash })
+          window.location.replace(`/reset?${recoveryParams.toString()}`)
+          return
+        }
+
         const { error } = await supabase.auth.verifyOtp({
           type,
           token_hash: tokenHash,
