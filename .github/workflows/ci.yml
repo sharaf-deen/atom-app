@@ -122,5 +122,8 @@ jobs:
           node --test scripts/tests/payroll-monthly-total-caps.test.cjs
           node --test scripts/tests/payroll-monthly-caps-functional.test.cjs
 
+      - name: Freeze requests already applied integrity tests
+        run: node --test scripts/tests/freeze-request-already-applied.test.cjs
+
       - name: Build
         run: npm run build

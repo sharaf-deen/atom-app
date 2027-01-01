@@ -13,10 +13,10 @@ type Props = {
 
 export default function FreezeRequestReviewActions({ requestId, subscriptionId, from, to }: Props) {
   const router = useRouter()
-  const [busy, setBusy] = useState<'approve' | 'deny' | null>(null)
+  const [busy, setBusy] = useState<'approve' | 'deny' | 'already_applied' | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  async function markReview(action: 'approve' | 'deny', note = '') {
+  async function markReview(action: 'approve' | 'deny' | 'already_applied', note = '') {
     const res = await fetch('/api/freeze-requests/review', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -56,6 +56,18 @@ export default function FreezeRequestReviewActions({ requestId, subscriptionId, 
     } finally { setBusy(null) }
   }
 
+  async function alreadyApplied() {
+    if (!subscriptionId || !to) { setError('This request is missing subscription/date information.'); return }
+    if (!window.confirm(`Close this request for ${from} to ${to} only if an existing freeze covers the full period? No additional token will be used.`)) return
+    setBusy('already_applied'); setError(null)
+    try {
+      const review = await markReview('already_applied')
+      if (!review.res.ok || !review.json?.ok) throw new Error(review.json?.error || 'Could not reconcile this freeze request.')
+      router.refresh()
+    } catch (e: any) { setError(e?.message || 'Could not reconcile this freeze request.') }
+    finally { setBusy(null) }
+  }
+
   async function deny() {
     const note = window.prompt('Reason / internal note for rejecting this request:')
     if (note === null) return
@@ -74,8 +86,10 @@ export default function FreezeRequestReviewActions({ requestId, subscriptionId, 
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
         <button onClick={approve} disabled={!!busy} className="rounded-xl bg-black px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy === 'approve' ? 'Applying…' : 'Approve & apply'}</button>
+        <button onClick={alreadyApplied} disabled={!!busy || !subscriptionId || !to} className="rounded-xl border border-emerald-600 px-3 py-2 text-sm font-semibold text-emerald-700 disabled:opacity-50">{busy === 'already_applied' ? 'Closing…' : 'Already applied'}</button>
         <button onClick={deny} disabled={!!busy} className="rounded-xl border px-3 py-2 text-sm font-semibold disabled:opacity-50">{busy === 'deny' ? 'Rejecting…' : 'Reject'}</button>
       </div>
+      <p className="text-xs text-[hsl(var(--muted))]">Already applied closes a request covered by an existing freeze without using another token.</p>
       {error ? <div className="text-xs text-rose-700">{error}</div> : null}
     </div>
   )
