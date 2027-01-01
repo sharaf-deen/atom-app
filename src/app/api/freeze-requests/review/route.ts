@@ -36,7 +36,7 @@ export async function POST(req: Request) {
   const id = String(payload?.id || '')
   const action = String(payload?.action || '')
   const note = String(payload?.note || '').trim()
-  if (!id || !['approve', 'deny'].includes(action)) return json(400, { ok: false, error: 'Invalid review action.' })
+  if (!id || !['approve', 'deny', 'already_applied'].includes(action)) return json(400, { ok: false, error: 'Invalid review action.' })
   if (action === 'deny' && !note) return json(400, { ok: false, error: 'A rejection note is required.' })
 
   const { data: requestRow, error: readErr } = await admin
@@ -48,6 +48,7 @@ export async function POST(req: Request) {
   if (!requestRow) return json(404, { ok: false, error: 'Freeze request not found.' })
   if (requestRow.status !== 'pending') return json(409, { ok: false, error: 'This freeze request has already been processed.' })
 
+  let alreadyAppliedNote: string | null = null
   if (action === 'approve') {
     if (!requestRow.subscription_id || !requestRow.requested_end_date) return json(400, { ok: false, error: 'This request is missing its subscription or end date.' })
     const expectedUntil = addDays(requestRow.requested_end_date, 1)
@@ -63,14 +64,38 @@ export async function POST(req: Request) {
     if ((applied ?? []).length === 0) return json(409, { ok: false, error: 'FREEZE_NOT_APPLIED' })
   }
 
-  const nextStatus = action === 'approve' ? 'approved' : 'denied'
+  if (action === 'already_applied') {
+    if (!requestRow.subscription_id || !requestRow.requested_end_date) return json(400, { ok: false, error: 'This request is missing its subscription or end date.' })
+    if (requestRow.requested_end_date < requestRow.requested_start_date) return json(400, { ok: false, error: 'Invalid requested date range.' })
+    const { data: subscription, error: subscriptionErr } = await admin.from('subscriptions')
+      .select('id').eq('id', requestRow.subscription_id).eq('member_id', requestRow.member_user_id).maybeSingle()
+    if (subscriptionErr) return json(500, { ok: false, error: subscriptionErr.message })
+    if (!subscription) return json(409, { ok: false, error: 'The request does not match the member subscription.' })
+
+    // freeze_until is exclusive; the requested end date is inclusive.
+    const expectedUntil = addDays(requestRow.requested_end_date, 1)
+    const { data: covered, error: coveredErr } = await admin.from('subscription_freezes')
+      .select('id,freeze_from,freeze_until')
+      .eq('subscription_id', requestRow.subscription_id)
+      .lte('freeze_from', requestRow.requested_start_date)
+      .gte('freeze_until', expectedUntil)
+      .is('cleared_at', null)
+      .limit(1)
+    if (coveredErr) return json(500, { ok: false, error: coveredErr.message })
+    const existing = covered?.[0]
+    if (!existing) return json(409, { ok: false, error: 'No existing freeze covers the entire requested period.' })
+    // Only reconcile the request. Never apply or extend a freeze here.
+    alreadyAppliedNote = `Already applied: existing freeze ${existing.freeze_from} through ${addDays(existing.freeze_until, -1)} (inclusive), resume ${existing.freeze_until}. No additional token used.`
+  }
+
+  const nextStatus = action === 'deny' ? 'denied' : 'approved'
   const { data: updated, error: updateErr } = await admin
     .from('freeze_requests')
     .update({
       status: nextStatus,
       processed_by: me.data.user.id,
       processed_at: new Date().toISOString(),
-      admin_note: note || null,
+      admin_note: alreadyAppliedNote || note || null,
     })
     .eq('id', id)
     .eq('status', 'pending')
@@ -83,7 +108,7 @@ export async function POST(req: Request) {
   const title = nextStatus === 'approved' ? 'Freeze request approved' : 'Freeze request rejected'
   const range = `${requestRow.requested_start_date} → ${requestRow.requested_end_date || '—'}`
   const body = nextStatus === 'approved'
-    ? `Your freeze request for ${range} was approved and applied.`
+    ? (action === 'already_applied' ? `Your freeze request for ${range} was already covered by an existing freeze. No additional token was used.` : `Your freeze request for ${range} was approved and applied.`)
     : `Your freeze request for ${range} was rejected.${note ? ` Reason: ${note}` : ''}`
 
   // Notification delivery is best-effort and must never undo a valid review.
